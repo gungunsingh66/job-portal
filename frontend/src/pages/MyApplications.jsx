@@ -1,18 +1,22 @@
 import { useEffect, useState } from "react";
+import toast from "react-hot-toast";
 import { getMyApplications } from "../services/application.service.js";
+import Loader from "../components/Loader";
 
 function MyApplications() {
   const [applications, setApplications] = useState([]);
+  const [loading, setLoading] = useState(true);
 
   const fetchApplications = async () => {
     try {
+      setLoading(true);
       const response = await getMyApplications();
 
-      console.log(response);
-
-      setApplications(response.data);
-    } catch (error) {
-      console.log(error);
+      setApplications(response.data ?? []);
+    } catch {
+      toast.error("Failed to load applications");
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -21,75 +25,90 @@ function MyApplications() {
   }, []);
 
   return (
-    <div className="max-w-5xl mx-auto p-6">
-      <h1 className="text-3xl font-bold mb-8">My Applications</h1>
+    <div className="max-w-5xl mx-auto px-4 py-6 sm:px-6">
+      <h1 className="text-2xl sm:text-3xl font-bold mb-6 sm:mb-8">
+        My Applications
+      </h1>
 
-      {applications.length === 0 ? (
-        <div className="bg-white shadow rounded-lg p-8 text-center">
+      {loading ? (
+        <Loader message="Loading your applications..." />
+      ) : applications.length === 0 ? (
+        <div className="bg-white shadow rounded-lg p-6 sm:p-8 text-center">
           <p className="text-gray-600">You haven't applied to any jobs yet.</p>
         </div>
       ) : (
         applications.map((application) => (
-          <div
+          <article
             key={application._id}
-            className="bg-white shadow rounded-xl p-6 mb-6"
+            className="bg-white shadow rounded-xl p-4 sm:p-6 mb-5 sm:mb-6"
           >
-            <div className="flex justify-between items-start">
-              <div>
-                <h2 className="text-2xl font-bold">{application.job.title}</h2>
+            <div className="flex flex-col sm:flex-row sm:justify-between sm:items-start gap-3">
+              <div className="min-w-0 break-words">
+                <h2 className="text-xl sm:text-2xl font-bold">
+                  {application.job?.title || "Job unavailable"}
+                </h2>
 
-                <p className="text-gray-600 mt-1">{application.job.company}</p>
+                <p className="text-gray-600 mt-1">
+                  {application.job?.company || "N/A"}
+                </p>
 
-                <p className="text-gray-500">📍 {application.job.location}</p>
+                <p className="text-gray-600">
+                  <span aria-hidden="true">📍 </span>
+                  {application.job?.location || "N/A"}
+                </p>
               </div>
 
               <span
-                className={`px-4 py-2 rounded-full text-white text-sm font-medium ${
+                className={`self-start shrink-0 px-3.5 py-1.5 rounded-full text-sm font-semibold ${
                   application.status === "Pending"
-                    ? "bg-yellow-500"
+                    ? "bg-yellow-500 text-gray-950"
                     : application.status === "Accepted"
-                      ? "bg-green-600"
-                      : "bg-red-600"
+                      ? "bg-green-700 text-white"
+                      : "bg-red-600 text-white"
                 }`}
               >
                 {application.status}
               </span>
             </div>
 
-            <hr className="my-5" />
+            <hr className="my-4 sm:my-5" />
 
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <p className="text-gray-500">Salary</p>
+                <p className="text-gray-600">Salary</p>
 
                 <p className="font-semibold">
-                  ₹{application.job.salary.toLocaleString()}
+                  {application.job?.salary !== undefined
+                    ? `₹${application.job.salary.toLocaleString()}`
+                    : "N/A"}
                 </p>
               </div>
 
               <div>
-                <p className="text-gray-500">Job Type</p>
-
-                <p className="font-semibold">{application.job.jobType}</p>
-              </div>
-
-              <div>
-                <p className="text-gray-500">Recruiter</p>
+                <p className="text-gray-600">Job Type</p>
 
                 <p className="font-semibold">
-                  {application.job.recruiter.name}
+                  {application.job?.jobType || "N/A"}
+                </p>
+              </div>
+
+              <div className="min-w-0 break-words">
+                <p className="text-gray-600">Recruiter</p>
+
+                <p className="font-semibold">
+                  {application.job?.recruiter?.name || "N/A"}
                 </p>
               </div>
 
               <div>
-                <p className="text-gray-500">Applied On</p>
+                <p className="text-gray-600">Applied On</p>
 
                 <p className="font-semibold">
                   {new Date(application.createdAt).toLocaleDateString()}
                 </p>
               </div>
             </div>
-          </div>
+          </article>
         ))
       )}
     </div>
