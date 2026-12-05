@@ -1,9 +1,15 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { getAllJobs } from "../services/job.service.js";
 import JobCard from "../components/JobCard";
+import Loader from "../components/Loader";
 
 function Home() {
   const [jobs, setJobs] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+  const [isSlowLoad, setIsSlowLoad] = useState(false);
+  const [retryCount, setRetryCount] = useState(0);
+
   const [keyword, setKeyword] = useState("");
   const [debouncedKeyword, setDebouncedKeyword] = useState("");
 
@@ -11,23 +17,13 @@ function Home() {
   const [jobType, setJobType] = useState("");
   const [experience, setExperience] = useState("");
 
-  const fetchJobs = async () => {
-    try {
-      const response = await getAllJobs(
-        debouncedKeyword,
-        location,
-        jobType,
-        experience,
-      );
-
-      setJobs(response.data.jobs);
-      console.log("Jobs from API:", response.data.jobs);
-    } catch (error) {
-      console.log(error);
-    }
-  };
+  const requestIdRef = useRef(0);
 
   useEffect(() => {
+    if (keyword === debouncedKeyword) {
+      return;
+    }
+
     const timer = setTimeout(() => {
       setDebouncedKeyword(keyword);
     }, 500);
@@ -35,13 +31,91 @@ function Home() {
     return () => {
       clearTimeout(timer);
     };
-  }, [keyword]);
+  }, [keyword, debouncedKeyword]);
 
   useEffect(() => {
-    fetchJobs();
-  }, [debouncedKeyword, location, jobType, experience]);
+    const controller = new AbortController();
+    const currentRequestId = ++requestIdRef.current;
 
-  console.log("Jobs state:", jobs);
+    const loadJobs = async () => {
+      setLoading(true);
+      setError(null);
+      setIsSlowLoad(false);
+
+      const slowTimer = setTimeout(() => {
+        if (
+          !controller.signal.aborted &&
+          currentRequestId === requestIdRef.current
+        ) {
+          setIsSlowLoad(true);
+        }
+      }, 4000);
+
+      try {
+        const response = await getAllJobs(
+          debouncedKeyword,
+          location,
+          jobType,
+          experience,
+          { signal: controller.signal },
+        );
+
+        if (
+          controller.signal.aborted ||
+          currentRequestId !== requestIdRef.current
+        ) {
+          return;
+        }
+
+        setJobs(response?.data?.jobs ?? []);
+      } catch (err) {
+        if (
+          err?.name === "CanceledError" ||
+          err?.code === "ERR_CANCELED" ||
+          controller.signal.aborted ||
+          currentRequestId !== requestIdRef.current
+        ) {
+          return;
+        }
+
+        setError(
+          err?.response?.data?.message ||
+            "Unable to load jobs right now. Please try again.",
+        );
+      } finally {
+        clearTimeout(slowTimer);
+        if (
+          !controller.signal.aborted &&
+          currentRequestId === requestIdRef.current
+        ) {
+          setLoading(false);
+          setIsSlowLoad(false);
+        }
+      }
+    };
+
+    loadJobs();
+
+    return () => {
+      controller.abort();
+    };
+  }, [debouncedKeyword, location, jobType, experience, retryCount]);
+
+  const hasActiveFilters = Boolean(
+    keyword || debouncedKeyword || location || jobType || experience,
+  );
+
+  const handleResetFilters = () => {
+    setKeyword("");
+    setDebouncedKeyword("");
+    setLocation("");
+    setJobType("");
+    setExperience("");
+  };
+
+  const handleRetry = () => {
+    setRetryCount((prev) => prev + 1);
+  };
 
   return (
     <div className="max-w-7xl mx-auto p-6">
@@ -98,11 +172,53 @@ function Home() {
 
       <h1 className="text-3xl font-bold mb-6">Latest Jobs</h1>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        {jobs.map((job) => (
-          <JobCard key={job._id} job={job} />
-        ))}
-      </div>
+      {loading ? (
+        <Loader
+          message={
+            isSlowLoad
+              ? "Server is waking up, please wait..."
+              : "Loading jobs..."
+          }
+        />
+      ) : error ? (
+        <div
+          role="alert"
+          className="bg-red-50 border border-red-200 rounded-lg p-8 text-center"
+        >
+          <p className="text-red-700 font-medium mb-4">{error}</p>
+          <button
+            type="button"
+            onClick={handleRetry}
+            className="bg-blue-600 text-white px-5 py-2 rounded-lg hover:bg-blue-700 transition"
+          >
+            Retry
+          </button>
+        </div>
+      ) : jobs.length === 0 ? (
+        <div className="bg-gray-50 border rounded-lg p-8 text-center">
+          <p className="text-gray-700 font-medium">No jobs found.</p>
+          <p className="text-gray-500 mt-1">
+            {hasActiveFilters
+              ? "Try adjusting your search or filter criteria."
+              : "Check back later for new job postings."}
+          </p>
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={handleResetFilters}
+              className="mt-4 bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 transition"
+            >
+              Reset Filters
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          {jobs.map((job) => (
+            <JobCard key={job._id} job={job} />
+          ))}
+        </div>
+      )}
     </div>
   );
 }

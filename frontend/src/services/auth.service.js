@@ -30,6 +30,17 @@ const getCurrentUser = async () => {
     return response.data;
 };
 
+const getAuthSession = async () => {
+    const response = await api.get(
+        "/auth/session",
+        {
+            _skipAuthRefresh: true,
+        }
+    );
+
+    return response.data;
+};
+
 const logout = async () => {
 
     const response = await api.post("/auth/logout");
@@ -71,5 +82,5 @@ const removeResume = async () => {
 };
 
 export {
-    register, login, logout, getCurrentUser, uploadResume, refreshAccessToken, removeResume
+    register, login, logout, getCurrentUser, getAuthSession, uploadResume, refreshAccessToken, removeResume
 };

@@ -1,7 +1,10 @@
+import mongoose from "mongoose";
 import Job from "../models/job.model.js";
 import { ApiError } from "../utils/ApiError.js";
 import { ApiResponse } from "../utils/ApiResponse.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
+
+const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 
 const createJob = asyncHandler(async (req, res) => {
@@ -52,52 +55,66 @@ const getAllJobs = asyncHandler(async (req, res) => {
         keyword,
         location,
         jobType,
+        experienceLevel,
         page = 1,
         limit = 10,
     } = req.query;
 
     const query = {};
 
-    if (keyword) {
+    if (typeof keyword === "string" && keyword.trim()) {
+        const safeKeyword = escapeRegex(keyword.trim().slice(0, 100));
         query.$or = [
             {
                 title: {
-                    $regex: keyword,
+                    $regex: safeKeyword,
                     $options: "i",
                 },
             },
             {
                 company: {
-                    $regex: keyword,
+                    $regex: safeKeyword,
                     $options: "i",
                 },
             },
         ];
     }
 
-    if (location) {
+    if (typeof location === "string" && location.trim()) {
+        const safeLocation = escapeRegex(location.trim().slice(0, 100));
         query.location = {
-            $regex: location,
+            $regex: safeLocation,
             $options: "i",
         };
     }
 
-    if (jobType) {
-        query.jobType = jobType;
+    if (typeof jobType === "string" && jobType.trim()) {
+        query.jobType = jobType.trim();
     }
 
-    const pageNumber = Number(page);
-    const limitNumber = Number(limit);
+    if (typeof experienceLevel === "string" && experienceLevel.trim()) {
+        query.experienceLevel = experienceLevel.trim();
+    }
+
+    const parsedPage = Number.parseInt(page, 10);
+    const parsedLimit = Number.parseInt(limit, 10);
+    const pageNumber = Number.isFinite(parsedPage) && parsedPage > 0 ? parsedPage : 1;
+    const limitNumber =
+        Number.isFinite(parsedLimit) && parsedLimit > 0
+            ? Math.min(parsedLimit, 50)
+            : 10;
 
     const skip = (pageNumber - 1) * limitNumber;
 
-    const jobs = await Job.find(query)
-        .populate("recruiter", "name email")
-        .sort({ createdAt: -1 })
-        .skip(skip)
-        .limit(limitNumber);
-
-    const totalJobs = await Job.countDocuments(query);
+    const [jobs, totalJobs] = await Promise.all([
+        Job.find(query)
+            .populate("recruiter", "name email")
+            .sort({ createdAt: -1 })
+            .skip(skip)
+            .limit(limitNumber)
+            .lean(),
+        Job.countDocuments(query),
+    ]);
 
     return res.status(200).json(
         new ApiResponse(
@@ -116,10 +133,13 @@ const getAllJobs = asyncHandler(async (req, res) => {
 const getJobById = asyncHandler(async (req, res) => {
     const { id } = req.params;
 
-    const job = await Job.findById(id).populate(
-        "recruiter",
-        "name email"
-    );
+    if (!mongoose.isValidObjectId(id)) {
+        throw new ApiError(400, "Invalid job ID");
+    }
+
+    const job = await Job.findById(id)
+        .populate("recruiter", "name email")
+        .lean();
 
     if (!job) {
         throw new ApiError(404, "Job not found");

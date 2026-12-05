@@ -1,5 +1,6 @@
 import { useParams } from "react-router-dom";
 import { useEffect, useState } from "react";
+import { useSelector } from "react-redux";
 import toast from "react-hot-toast";
 
 import {
@@ -7,53 +8,147 @@ import {
   checkApplicationStatus,
 } from "../services/application.service.js";
 import { getJobById } from "../services/job.service.js";
+import Loader from "../components/Loader";
 
 function JobDetails() {
   const { id } = useParams();
+  const { user, isAuthenticated } = useSelector((state) => state.auth);
+
   const [job, setJob] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+  const [isSlowLoad, setIsSlowLoad] = useState(false);
+  const [retryCount, setRetryCount] = useState(0);
+
   const [hasApplied, setHasApplied] = useState(false);
   const [coverLetter, setCoverLetter] = useState("");
 
-  console.log(id);
+  useEffect(() => {
+    const controller = new AbortController();
 
-  const fetchJob = async () => {
-    try {
-      const response = await getJobById(id);
-      setJob(response.data);
-    } catch (error) {
-      console.log(error);
-    }
-  };
+    const fetchJob = async () => {
+      setLoading(true);
+      setError(null);
+      setIsSlowLoad(false);
 
-  const checkStatus = async () => {
-    try {
-      const response = await checkApplicationStatus(id);
+      const slowTimer = setTimeout(() => {
+        if (!controller.signal.aborted) {
+          setIsSlowLoad(true);
+        }
+      }, 4000);
 
-      console.log(response);
+      try {
+        const response = await getJobById(id, { signal: controller.signal });
+        if (!controller.signal.aborted) {
+          setJob(response?.data ?? null);
+        }
+      } catch (err) {
+        if (
+          err?.name === "CanceledError" ||
+          err?.code === "ERR_CANCELED" ||
+          controller.signal.aborted
+        ) {
+          return;
+        }
+        setError(
+          err?.response?.data?.message || "Failed to load job details.",
+        );
+      } finally {
+        clearTimeout(slowTimer);
+        if (!controller.signal.aborted) {
+          setLoading(false);
+          setIsSlowLoad(false);
+        }
+      }
+    };
 
-      setHasApplied(response.data.applied);
-    } catch (error) {
-      console.log(error);
-    }
-  };
+    fetchJob();
+
+    return () => {
+      controller.abort();
+    };
+  }, [id, retryCount]);
 
   useEffect(() => {
-    fetchJob();
-    checkStatus();
-  }, [id]);
+    if (!isAuthenticated || user?.role !== "jobseeker") {
+      setHasApplied(false);
+      return;
+    }
 
-  if (!job) {
-    return <h1 className="text-center mt-10">Loading...</h1>;
+    let isActive = true;
+
+    const checkStatus = async () => {
+      try {
+        const response = await checkApplicationStatus(id);
+        if (isActive) {
+          setHasApplied(Boolean(response?.data?.applied));
+        }
+      } catch {
+        // Ignore non-critical application status check failures
+      }
+    };
+
+    checkStatus();
+
+    return () => {
+      isActive = false;
+    };
+  }, [id, isAuthenticated, user?.role]);
+
+  if (loading) {
+    return (
+      <div className="max-w-5xl mx-auto px-6 py-10">
+        <Loader
+          message={
+            isSlowLoad
+              ? "Server is waking up, please wait..."
+              : "Loading job details..."
+          }
+        />
+      </div>
+    );
+  }
+
+  if (error || !job) {
+    return (
+      <div className="max-w-5xl mx-auto px-6 py-10">
+        <div
+          role="alert"
+          className="bg-red-50 border border-red-200 rounded-lg p-8 text-center"
+        >
+          <p className="text-red-700 font-medium mb-4">
+            {error || "Job not found."}
+          </p>
+          <button
+            type="button"
+            onClick={() => setRetryCount((prev) => prev + 1)}
+            className="bg-blue-600 text-white px-5 py-2 rounded-lg hover:bg-blue-700 transition"
+          >
+            Retry
+          </button>
+        </div>
+      </div>
+    );
   }
 
   const handleApply = async () => {
+    if (!isAuthenticated) {
+      toast.error("Please login to apply");
+      return;
+    }
+
+    if (user?.role !== "jobseeker") {
+      toast.error("Only job seekers can apply for jobs");
+      return;
+    }
+
     try {
       const response = await applyForJob(id, coverLetter);
 
       toast.success(response.message);
       setHasApplied(true);
-    } catch (error) {
-      toast.error(error.response?.data?.message || "Failed to apply");
+    } catch (err) {
+      toast.error(err.response?.data?.message || "Failed to apply");
     }
   };
 
@@ -78,7 +173,7 @@ function JobDetails() {
           </span>
 
           <span className="bg-purple-100 text-purple-700 px-4 py-1 rounded-full">
-            💰 ₹{job.salary.toLocaleString()}
+            💰 ₹{job.salary?.toLocaleString()}
           </span>
         </div>
 
@@ -93,7 +188,7 @@ function JobDetails() {
         <h2 className="text-2xl font-semibold mb-4">Skills Required</h2>
 
         <div className="flex flex-wrap gap-3">
-          {job.requirements.map((skill, index) => (
+          {job.requirements?.map((skill, index) => (
             <span key={index} className="bg-gray-100 px-4 py-2 rounded-lg">
               {skill}
             </span>
@@ -104,9 +199,9 @@ function JobDetails() {
 
         <h2 className="text-2xl font-semibold mb-4">Recruiter</h2>
 
-        <p className="font-medium">{job.recruiter.name}</p>
+        <p className="font-medium">{job.recruiter?.name}</p>
 
-        <p className="text-gray-600">{job.recruiter.email}</p>
+        <p className="text-gray-600">{job.recruiter?.email}</p>
 
         {!hasApplied && (
           <div className="mt-8">

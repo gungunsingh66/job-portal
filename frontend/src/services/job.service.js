@@ -5,21 +5,29 @@ const getAllJobs = async (
   location = "",
   jobType = "",
   experienceLevel = "",
+  options = {},
 ) => {
+  const params = {};
+
+  if (keyword) params.keyword = keyword;
+  if (location) params.location = location;
+  if (jobType) params.jobType = jobType;
+  if (experienceLevel) params.experienceLevel = experienceLevel;
+  if (options.page) params.page = options.page;
+  if (options.limit) params.limit = options.limit;
+
   const response = await api.get("/jobs", {
-    params: {
-      keyword,
-      location,
-      jobType,
-      experienceLevel,
-    },
+    params,
+    signal: options.signal,
   });
 
   return response.data;
 };
 
-const getJobById = async (id) => {
-  const response = await api.get(`/jobs/${id}`);
+const getJobById = async (id, options = {}) => {
+  const response = await api.get(`/jobs/${id}`, {
+    signal: options.signal,
+  });
   return response.data;
 };
 
