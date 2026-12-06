@@ -384,16 +384,25 @@ Create a `.env` file inside the `backend` directory.
 
 ```env
 PORT=5000
+NODE_ENV=development
 
-MONGO_URI=your_mongodb_connection_string
+MONGODB_URI=your_mongodb_connection_string
 
-JWT_SECRET=your_jwt_secret
+ACCESS_TOKEN_SECRET=your_access_token_secret
+ACCESS_TOKEN_EXPIRY=15m
+REFRESH_TOKEN_SECRET=your_refresh_token_secret
+REFRESH_TOKEN_EXPIRY=7d
 
 CLOUDINARY_CLOUD_NAME=your_cloudinary_cloud_name
 CLOUDINARY_API_KEY=your_cloudinary_api_key
 CLOUDINARY_API_SECRET=your_cloudinary_api_secret
 
 FRONTEND_URL=http://localhost:5173
+CORS_ALLOWED_ORIGINS=http://localhost:5173
+ALLOW_VERCEL_PREVIEWS=false
+# Required only when ALLOW_VERCEL_PREVIEWS=true:
+# VERCEL_PROJECT_SLUG=your_vercel_project_slug
+# VERCEL_TEAM_SLUG=your_vercel_team_slug
 ```
 
 Replace the placeholder values with your own credentials.

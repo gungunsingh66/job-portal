@@ -67,6 +67,8 @@ describe("JobDetails page", () => {
 
     expect(mockGetJobById).toHaveBeenCalledTimes(1);
     expect(mockCheckApplicationStatus).not.toHaveBeenCalled();
+    expect(screen.getByText("Bob")).toBeInTheDocument();
+    expect(screen.queryByText("bob@techcorp.com")).not.toBeInTheDocument();
     expect(
       screen.getByRole("link", { name: "Login to Apply" }),
     ).toHaveAttribute("href", "/login");

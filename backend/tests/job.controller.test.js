@@ -260,8 +260,9 @@ describe("job.controller", () => {
   });
 
   it("rejects negative salary in updateJob", async () => {
+    const validId = new mongoose.Types.ObjectId().toString();
     const fakeJob = {
-      _id: "j1",
+      _id: validId,
       recruiter: "r1",
       title: "Dev",
       company: "Acme",
@@ -280,7 +281,7 @@ describe("job.controller", () => {
 
     await updateJob(
       {
-        params: { id: "j1" },
+        params: { id: validId },
         user: { _id: "r1" },
         body: { salary: -1 },
       },

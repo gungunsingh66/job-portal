@@ -1,13 +1,19 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-const { mockFindById, mockJwtVerify } = vi.hoisted(() => ({
-  mockFindById: vi.fn(),
-  mockJwtVerify: vi.fn(),
-}));
+const { mockFindById, mockFindOne, mockCreate, mockJwtVerify } = vi.hoisted(
+  () => ({
+    mockFindById: vi.fn(),
+    mockFindOne: vi.fn(),
+    mockCreate: vi.fn(),
+    mockJwtVerify: vi.fn(),
+  }),
+);
 
 vi.mock("../models/user.model.js", () => ({
   default: {
     findById: mockFindById,
+    findOne: mockFindOne,
+    create: mockCreate,
   },
 }));
 
@@ -25,22 +31,30 @@ vi.mock("../models/application.model.js", () => ({
   default: {},
 }));
 
-import { getAuthSession } from "../controllers/auth.controller.js";
+import {
+  getAuthSession,
+  loginUser,
+  refreshAccessToken,
+  registerUser,
+} from "../controllers/auth.controller.js";
 
 const createMockRes = () => {
   const cookies = {};
+  const cookieOptionsLog = {};
   const clearedCookies = [];
   const res = {
     statusCode: 200,
     body: null,
     cookies,
+    cookieOptionsLog,
     clearedCookies,
     status(code) {
       this.statusCode = code;
       return this;
     },
-    cookie(name, value) {
+    cookie(name, value, options) {
       cookies[name] = value;
+      cookieOptionsLog[name] = options;
       return this;
     },
     clearCookie(name) {
@@ -55,14 +69,16 @@ const createMockRes = () => {
   return res;
 };
 
-describe("auth.controller getAuthSession", () => {
+describe("auth.controller", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     process.env.ACCESS_TOKEN_SECRET = "access-secret";
     process.env.REFRESH_TOKEN_SECRET = "refresh-secret";
+    process.env.ACCESS_TOKEN_EXPIRY = "15min";
+    process.env.REFRESH_TOKEN_EXPIRY = "7d";
   });
 
-  it("returns 200 authenticated:false immediately when no tokens exist", async () => {
+  it("getAuthSession returns 200 authenticated:false immediately when no tokens exist", async () => {
     const req = {
       cookies: {},
       header: () => undefined,
@@ -79,7 +95,7 @@ describe("auth.controller getAuthSession", () => {
     expect(res.body.data).toEqual({ authenticated: false, user: null });
   });
 
-  it("returns active user when accessToken is valid", async () => {
+  it("getAuthSession returns active user when accessToken is valid", async () => {
     const fakeUser = { _id: "u1", name: "Alice", role: "jobseeker" };
     mockJwtVerify.mockReturnValue({ _id: "u1" });
     mockFindById.mockReturnValue({
@@ -99,7 +115,7 @@ describe("auth.controller getAuthSession", () => {
     expect(res.body.data).toEqual({ authenticated: true, user: fakeUser });
   });
 
-  it("refreshes session in one call when accessToken is expired and refreshToken matches", async () => {
+  it("getAuthSession refreshes session in one call when accessToken is expired and refreshToken matches", async () => {
     const userDoc = {
       _id: "u1",
       refreshToken: "valid-refresh",
@@ -116,8 +132,8 @@ describe("auth.controller getAuthSession", () => {
       .mockReturnValueOnce({ _id: "u1" });
 
     mockFindById
-      .mockResolvedValueOnce(userDoc) // inside refresh check
-      .mockResolvedValueOnce(userDoc) // inside generateAccessAndRefreshTokens
+      .mockResolvedValueOnce(userDoc)
+      .mockResolvedValueOnce(userDoc)
       .mockReturnValueOnce({
         select: vi.fn().mockResolvedValue(safeUser),
       });
@@ -140,7 +156,7 @@ describe("auth.controller getAuthSession", () => {
     expect(res.body.data).toEqual({ authenticated: true, user: safeUser });
   });
 
-  it("clears stale cookies and returns authenticated:false when tokens are invalid", async () => {
+  it("getAuthSession clears stale cookies when tokens are invalid", async () => {
     mockJwtVerify.mockImplementation(() => {
       throw new Error("invalid");
     });
@@ -160,5 +176,79 @@ describe("auth.controller getAuthSession", () => {
     expect(res.statusCode).toBe(200);
     expect(res.clearedCookies).toEqual(["accessToken", "refreshToken"]);
     expect(res.body.data).toEqual({ authenticated: false, user: null });
+  });
+
+  it("registerUser creates user without issuing auth cookies", async () => {
+    mockFindOne.mockResolvedValueOnce(null);
+    mockCreate.mockResolvedValueOnce({ _id: "u-new" });
+    const createdUser = {
+      _id: "u-new",
+      name: "Alice",
+      email: "alice@example.com",
+      role: "jobseeker",
+    };
+    mockFindById.mockReturnValueOnce({
+      select: vi.fn().mockResolvedValue(createdUser),
+    });
+
+    const req = {
+      body: {
+        name: "Alice",
+        email: "alice@example.com",
+        password: "secret",
+        role: "jobseeker",
+      },
+    };
+    const res = createMockRes();
+    const next = vi.fn();
+
+    await registerUser(req, res, next);
+
+    expect(next).not.toHaveBeenCalled();
+    expect(res.statusCode).toBe(201);
+    expect(res.cookies).toEqual({});
+    expect(res.body.data).toEqual({ user: createdUser });
+  });
+
+  it("loginUser returns identical 401 generic error for unknown email and wrong password", async () => {
+    mockFindOne.mockResolvedValueOnce(null);
+    const nextUnknown = vi.fn();
+    await loginUser(
+      { body: { email: "nobody@example.com", password: "secret" } },
+      createMockRes(),
+      nextUnknown,
+    );
+
+    mockFindOne.mockResolvedValueOnce({
+      _id: "u1",
+      isPasswordCorrect: vi.fn().mockResolvedValue(false),
+    });
+    const nextWrongPass = vi.fn();
+    await loginUser(
+      { body: { email: "user@example.com", password: "wrong" } },
+      createMockRes(),
+      nextWrongPass,
+    );
+
+    expect(nextUnknown.mock.calls[0][0].statusCode).toBe(401);
+    expect(nextWrongPass.mock.calls[0][0].statusCode).toBe(401);
+    expect(nextUnknown.mock.calls[0][0].message).toBe(
+      "Invalid email or password",
+    );
+    expect(nextWrongPass.mock.calls[0][0].message).toBe(
+      "Invalid email or password",
+    );
+  });
+
+  it("refreshAccessToken returns 401 when req.body is undefined and no cookie exists", async () => {
+    const req = { cookies: undefined, body: undefined };
+    const res = createMockRes();
+    const next = vi.fn();
+
+    await refreshAccessToken(req, res, next);
+
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(next.mock.calls[0][0].statusCode).toBe(401);
+    expect(next.mock.calls[0][0].message).toBe("Refresh token is required");
   });
 });
