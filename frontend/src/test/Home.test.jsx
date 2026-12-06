@@ -63,6 +63,8 @@ describe("Home page public job listings", () => {
               salary: 1200000,
             },
           ],
+          currentPage: 1,
+          totalPages: 1,
         },
       });
     });
@@ -85,6 +87,8 @@ describe("Home page public job listings", () => {
               salary: 1500000,
             },
           ],
+          currentPage: 1,
+          totalPages: 1,
         },
       });
 
@@ -134,10 +138,9 @@ describe("Home page public job listings", () => {
       "",
       "",
       "Mid-Level",
-      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+      expect.objectContaining({ page: 1, signal: expect.any(AbortSignal) }),
     );
 
-    // Resolve newer request first
     await act(async () => {
       resolveSecond({
         data: {
@@ -150,11 +153,12 @@ describe("Home page public job listings", () => {
               salary: 1400000,
             },
           ],
+          currentPage: 1,
+          totalPages: 1,
         },
       });
     });
 
-    // Resolve older request later; must NOT overwrite fresh results
     await act(async () => {
       resolveFirst({
         data: {
@@ -167,6 +171,8 @@ describe("Home page public job listings", () => {
               salary: 500000,
             },
           ],
+          currentPage: 1,
+          totalPages: 1,
         },
       });
     });
@@ -175,8 +181,13 @@ describe("Home page public job listings", () => {
     expect(screen.queryByText("Stale Job")).not.toBeInTheDocument();
   });
 
-  it("renders empty state and allows resetting filters", async () => {
-    mockGetAllJobs.mockResolvedValue({ data: { jobs: [] } });
+  it("populates location filter dynamically and resets filters on empty state", async () => {
+    mockGetAllJobs.mockResolvedValue({
+      data: {
+        jobs: [],
+        availableLocations: ["Hyderabad", "Pune"],
+      },
+    });
 
     renderHome();
 
@@ -184,13 +195,115 @@ describe("Home page public job listings", () => {
       expect(screen.getByText("No jobs found.")).toBeInTheDocument();
     });
 
-    const selects = screen.getAllByRole("combobox");
-    fireEvent.change(selects[0], { target: { value: "Mumbai" } });
+    expect(
+      screen.getByRole("option", { name: "Hyderabad" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Pune" })).toBeInTheDocument();
+    expect(
+      screen.queryByRole("option", { name: "Bangalore" }),
+    ).not.toBeInTheDocument();
+
+    const locationSelect = screen.getByLabelText("Filter by location");
+    fireEvent.change(locationSelect, { target: { value: "Hyderabad" } });
 
     await waitFor(() => {
       expect(
         screen.getByRole("button", { name: "Reset Filters" }),
       ).toBeInTheDocument();
     });
+  });
+
+  it("supports pagination controls and resets page to 1 when filters change", async () => {
+    mockGetAllJobs
+      .mockResolvedValueOnce({
+        data: {
+          jobs: [
+            {
+              _id: "j1",
+              title: "Job Page 1",
+              company: "Acme",
+              location: "Hyderabad",
+              salary: 800000,
+            },
+          ],
+          currentPage: 1,
+          totalPages: 3,
+          availableLocations: ["Hyderabad", "Pune"],
+        },
+      })
+      .mockResolvedValueOnce({
+        data: {
+          jobs: [
+            {
+              _id: "j2",
+              title: "Job Page 2",
+              company: "Beta",
+              location: "Pune",
+              salary: 900000,
+            },
+          ],
+          currentPage: 2,
+          totalPages: 3,
+          availableLocations: ["Hyderabad", "Pune"],
+        },
+      })
+      .mockResolvedValueOnce({
+        data: {
+          jobs: [
+            {
+              _id: "j3",
+              title: "Filtered Pune Job",
+              company: "Gamma",
+              location: "Pune",
+              salary: 1000000,
+            },
+          ],
+          currentPage: 1,
+          totalPages: 1,
+          availableLocations: ["Hyderabad", "Pune"],
+        },
+      });
+
+    renderHome();
+
+    await waitFor(() => {
+      expect(screen.getByText("Job Page 1")).toBeInTheDocument();
+    });
+
+    expect(screen.getByText("Page 1 of 3")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Previous" })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+
+    await waitFor(() => {
+      expect(screen.getByText("Job Page 2")).toBeInTheDocument();
+    });
+    expect(screen.getByText("Page 2 of 3")).toBeInTheDocument();
+    expect(mockGetAllJobs).toHaveBeenNthCalledWith(
+      2,
+      "",
+      "",
+      "",
+      "",
+      expect.objectContaining({ page: 2 }),
+    );
+
+    // Changing a filter on page 2 should reset to page 1 in a single request
+    fireEvent.change(screen.getByLabelText("Filter by location"), {
+      target: { value: "Pune" },
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText("Filtered Pune Job")).toBeInTheDocument();
+    });
+
+    expect(mockGetAllJobs).toHaveBeenCalledTimes(3);
+    expect(mockGetAllJobs).toHaveBeenLastCalledWith(
+      "",
+      "Pune",
+      "",
+      "",
+      expect.objectContaining({ page: 1 }),
+    );
   });
 });

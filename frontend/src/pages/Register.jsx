@@ -10,8 +10,12 @@ function Register() {
   const {
     register,
     handleSubmit,
-    formState: { errors },
-  } = useForm();
+    formState: { errors, isSubmitting },
+  } = useForm({
+    defaultValues: {
+      role: "jobseeker",
+    },
+  });
 
   const onSubmit = async (data) => {
     try {
@@ -21,7 +25,11 @@ function Register() {
 
       navigate("/login");
     } catch (error) {
-      toast.error(error.response?.data?.message || "Registration Failed");
+      toast.error(
+        error.response?.data?.errors?.[0]?.message ||
+          error.response?.data?.message ||
+          "Registration Failed",
+      );
     }
   };
 
@@ -126,22 +134,53 @@ function Register() {
 
           <div className="flex flex-wrap gap-4 sm:gap-6">
             <label className="flex items-center gap-2 py-1 cursor-pointer">
-              <input type="radio" value="jobseeker" {...register("role")} />
+              <input
+                type="radio"
+                value="jobseeker"
+                {...register("role", {
+                  required: "Please select a role",
+                  validate: (value) =>
+                    value === "jobseeker" ||
+                    value === "recruiter" ||
+                    "Role must be either jobseeker or recruiter",
+                })}
+              />
               Job Seeker
             </label>
 
             <label className="flex items-center gap-2 py-1 cursor-pointer">
-              <input type="radio" value="recruiter" {...register("role")} />
+              <input
+                type="radio"
+                value="recruiter"
+                {...register("role", {
+                  required: "Please select a role",
+                  validate: (value) =>
+                    value === "jobseeker" ||
+                    value === "recruiter" ||
+                    "Role must be either jobseeker or recruiter",
+                })}
+              />
               Recruiter
             </label>
           </div>
+
+          {errors.role && (
+            <p
+              id="register-role-error"
+              role="alert"
+              className="text-red-600 text-sm mt-1"
+            >
+              {errors.role.message}
+            </p>
+          )}
         </fieldset>
 
         <button
           type="submit"
-          className="w-full bg-blue-600 text-white font-semibold py-2.5 rounded-lg hover:bg-blue-700 transition"
+          disabled={isSubmitting}
+          className="w-full bg-blue-600 text-white font-semibold py-2.5 rounded-lg hover:bg-blue-700 disabled:opacity-50 transition"
         >
-          Register
+          {isSubmitting ? "Registering..." : "Register"}
         </button>
       </form>
     </div>

@@ -7,6 +7,19 @@ import { asyncHandler } from "../utils/asyncHandler.js";
 const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 
+const normalizeRequirements = (requirements) => {
+  if (Array.isArray(requirements)) {
+    return requirements.map((item) => String(item).trim()).filter(Boolean);
+  }
+  if (typeof requirements === "string") {
+    return requirements
+      .split(",")
+      .map((item) => item.trim())
+      .filter(Boolean);
+  }
+  return [];
+};
+
 const createJob = asyncHandler(async (req, res) => {
   const {
     title,
@@ -21,22 +34,34 @@ const createJob = asyncHandler(async (req, res) => {
 
   if (
     [title, company, location, jobType, experienceLevel, description].some(
-      (field) => !field || field.trim() === "",
+      (field) => typeof field !== "string" || field.trim() === "",
     ) ||
-    salary === undefined
+    salary === undefined ||
+    salary === null ||
+    salary === ""
   ) {
     throw new ApiError(400, "All fields are required");
   }
 
+  const parsedSalary = Number(salary);
+  if (!Number.isFinite(parsedSalary) || parsedSalary < 0) {
+    throw new ApiError(400, "Salary must be a non-negative number");
+  }
+
+  const cleanedRequirements = normalizeRequirements(requirements);
+  if (cleanedRequirements.length === 0) {
+    throw new ApiError(400, "At least one requirement is required");
+  }
+
   const job = await Job.create({
-    title,
-    company,
-    location,
-    salary,
+    title: title.trim(),
+    company: company.trim(),
+    location: location.trim(),
+    salary: parsedSalary,
     jobType,
     experienceLevel,
-    description,
-    requirements,
+    description: description.trim(),
+    requirements: cleanedRequirements,
     recruiter: req.user._id,
   });
 
@@ -106,7 +131,7 @@ const getAllJobs = asyncHandler(async (req, res) => {
 
     const skip = (pageNumber - 1) * limitNumber;
 
-    const [jobs, totalJobs] = await Promise.all([
+    const [jobs, totalJobs, rawLocations] = await Promise.all([
         Job.find(query)
             .populate("recruiter", "name email")
             .sort({ createdAt: -1 })
@@ -114,7 +139,22 @@ const getAllJobs = asyncHandler(async (req, res) => {
             .limit(limitNumber)
             .lean(),
         Job.countDocuments(query),
+        Job.distinct("location"),
     ]);
+
+    const seenLocations = new Set();
+    const availableLocations = [];
+    for (const loc of rawLocations || []) {
+        if (typeof loc !== "string") continue;
+        const trimmed = loc.trim();
+        if (!trimmed) continue;
+        const key = trimmed.toLowerCase();
+        if (!seenLocations.has(key)) {
+            seenLocations.add(key);
+            availableLocations.push(trimmed);
+        }
+    }
+    availableLocations.sort((a, b) => a.localeCompare(b));
 
     return res.status(200).json(
         new ApiResponse(
@@ -124,6 +164,7 @@ const getAllJobs = asyncHandler(async (req, res) => {
                 currentPage: pageNumber,
                 totalPages: Math.ceil(totalJobs / limitNumber),
                 totalJobs,
+                availableLocations,
             },
             "Jobs fetched successfully"
         )
@@ -183,15 +224,29 @@ const updateJob = asyncHandler(async (req, res) => {
         );
     }
 
+    if (salary !== undefined) {
+        const parsedSalary = Number(salary);
+        if (!Number.isFinite(parsedSalary) || parsedSalary < 0) {
+            throw new ApiError(400, "Salary must be a non-negative number");
+        }
+        job.salary = parsedSalary;
+    }
+
+    if (requirements !== undefined) {
+        const cleanedRequirements = normalizeRequirements(requirements);
+        if (cleanedRequirements.length === 0) {
+            throw new ApiError(400, "At least one requirement is required");
+        }
+        job.requirements = cleanedRequirements;
+    }
+
     // Update only provided fields
-    job.title = title || job.title;
-    job.company = company || job.company;
-    job.location = location || job.location;
-    job.salary = salary ?? job.salary;
+    job.title = typeof title === "string" && title.trim() ? title.trim() : job.title;
+    job.company = typeof company === "string" && company.trim() ? company.trim() : job.company;
+    job.location = typeof location === "string" && location.trim() ? location.trim() : job.location;
     job.jobType = jobType || job.jobType;
     job.experienceLevel = experienceLevel || job.experienceLevel;
-    job.description = description || job.description;
-    job.requirements = requirements || job.requirements;
+    job.description = typeof description === "string" && description.trim() ? description.trim() : job.description;
 
     const updatedJob = await job.save();
 

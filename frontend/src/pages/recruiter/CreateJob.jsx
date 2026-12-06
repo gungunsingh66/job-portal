@@ -7,18 +7,22 @@ function CreateJob() {
   const {
     register,
     handleSubmit,
-    formState: { errors },
+    formState: { errors, isSubmitting },
   } = useForm();
 
   const navigate = useNavigate();
 
   const onSubmit = async (data) => {
     try {
-      data.requirements = data.requirements
-        .split(",")
-        .map((item) => item.trim());
+      const payload = {
+        ...data,
+        requirements: data.requirements
+          .split(",")
+          .map((item) => item.trim())
+          .filter(Boolean),
+      };
 
-      const response = await createJob(data);
+      const response = await createJob(payload);
 
       toast.success(response.message);
 
@@ -35,7 +39,7 @@ function CreateJob() {
           Create Job
         </h1>
 
-        <form onSubmit={handleSubmit(onSubmit)}>
+        <form noValidate onSubmit={handleSubmit(onSubmit)}>
           <div className="mb-5">
             <label htmlFor="job-title" className="block mb-2 font-medium">
               Job Title
@@ -50,6 +54,8 @@ function CreateJob() {
               className="w-full min-w-0 border rounded-lg p-3 text-sm sm:text-base"
               {...register("title", {
                 required: "Job title is required",
+                validate: (value) =>
+                  value.trim() !== "" || "Job title cannot be empty",
               })}
             />
 
@@ -80,6 +86,8 @@ function CreateJob() {
               }
               {...register("company", {
                 required: "Company name is required",
+                validate: (value) =>
+                  value.trim() !== "" || "Company name cannot be empty",
               })}
             />
 
@@ -110,6 +118,8 @@ function CreateJob() {
               }
               {...register("location", {
                 required: "Location is required",
+                validate: (value) =>
+                  value.trim() !== "" || "Location cannot be empty",
               })}
             />
 
@@ -132,6 +142,7 @@ function CreateJob() {
             <input
               id="job-salary"
               type="number"
+              min="0"
               className="w-full min-w-0 border rounded-lg p-3 text-sm sm:text-base"
               placeholder="1200000"
               aria-invalid={Boolean(errors.salary)}
@@ -140,6 +151,10 @@ function CreateJob() {
               }
               {...register("salary", {
                 required: "Salary is required",
+                valueAsNumber: true,
+                validate: (value) =>
+                  (Number.isFinite(value) && value >= 0) ||
+                  "Salary must be a non-negative number",
               })}
             />
 
@@ -241,6 +256,8 @@ function CreateJob() {
               }
               {...register("description", {
                 required: "Description is required",
+                validate: (value) =>
+                  value.trim() !== "" || "Description cannot be empty",
               })}
             />
 
@@ -274,6 +291,15 @@ function CreateJob() {
               }
               {...register("requirements", {
                 required: "Requirements are required",
+                validate: (value) => {
+                  const items = String(value || "")
+                    .split(",")
+                    .map((item) => item.trim())
+                    .filter(Boolean);
+                  return (
+                    items.length > 0 || "Please enter at least one requirement"
+                  );
+                },
               })}
             />
 
@@ -290,9 +316,10 @@ function CreateJob() {
 
           <button
             type="submit"
-            className="w-full bg-blue-600 text-white font-semibold py-3 rounded-lg hover:bg-blue-700 transition"
+            disabled={isSubmitting}
+            className="w-full bg-blue-600 text-white font-semibold py-3 rounded-lg hover:bg-blue-700 disabled:opacity-50 transition"
           >
-            Create Job
+            {isSubmitting ? "Creating Job..." : "Create Job"}
           </button>
         </form>
       </div>

@@ -204,7 +204,16 @@ describe("Phase 3A Accessibility", () => {
       },
     });
 
-    const store = configureStore({ reducer: { auth: authReducer } });
+    const store = configureStore({
+      reducer: { auth: authReducer },
+      preloadedState: {
+        auth: {
+          isAuthenticated: true,
+          authLoading: false,
+          user: { _id: "u1", role: "jobseeker" },
+        },
+      },
+    });
     render(
       <Provider store={store}>
         <MemoryRouter initialEntries={["/jobs/j1"]}>
