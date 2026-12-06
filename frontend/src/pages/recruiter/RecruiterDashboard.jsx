@@ -4,8 +4,14 @@ import toast from "react-hot-toast";
 
 import { getMyJobs, deleteJob } from "../../services/job.service.js";
 import Loader from "../../components/Loader";
+import { useDocumentMeta } from "../../hooks/useDocumentMeta";
 
 function RecruiterDashboard() {
+  useDocumentMeta({
+    title: "Recruiter Dashboard | Job Portal",
+    description: "Manage your posted jobs and review applicants.",
+    robots: "noindex, nofollow",
+  });
   const [jobs, setJobs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);

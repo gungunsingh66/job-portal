@@ -5,8 +5,14 @@ import { useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
 import { useForm } from "react-hook-form";
 import { emailValidation, passwordValidation } from "../utils/validation";
+import { useDocumentMeta } from "../hooks/useDocumentMeta";
 
 function Login() {
+  useDocumentMeta({
+    title: "Login | Job Portal",
+    description: "Sign in to your Job Portal account.",
+    robots: "noindex, follow",
+  });
   const dispatch = useDispatch();
 
   const navigate = useNavigate();

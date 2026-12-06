@@ -4,8 +4,14 @@ import toast from "react-hot-toast";
 
 import { uploadResume, removeResume } from "../../services/auth.service.js";
 import { loginSuccess } from "../../features/auth/authSlice.js";
+import { useDocumentMeta } from "../../hooks/useDocumentMeta";
 
 function Profile() {
+  useDocumentMeta({
+    title: "My Profile | Job Portal",
+    description: "Manage your profile and uploaded resume.",
+    robots: "noindex, nofollow",
+  });
   const { user } = useSelector((state) => state.auth);
   const dispatch = useDispatch();
 

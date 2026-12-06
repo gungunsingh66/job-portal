@@ -4,8 +4,14 @@ import toast from "react-hot-toast";
 
 import JobForm from "../../components/JobForm";
 import { getJobById, updateJob } from "../../services/job.service.js";
+import { useDocumentMeta } from "../../hooks/useDocumentMeta";
 
 function EditJob() {
+  useDocumentMeta({
+    title: "Edit Job | Job Portal",
+    description: "Update an existing job posting on Job Portal.",
+    robots: "noindex, nofollow",
+  });
   const { id } = useParams();
   const navigate = useNavigate();
 

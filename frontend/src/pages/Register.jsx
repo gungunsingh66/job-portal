@@ -4,8 +4,14 @@ import toast from "react-hot-toast";
 
 import { register as registerUser } from "../services/auth.service.js";
 import { emailValidation, passwordValidation } from "../utils/validation.js";
+import { useDocumentMeta } from "../hooks/useDocumentMeta";
 
 function Register() {
+  useDocumentMeta({
+    title: "Create Account | Job Portal",
+    description: "Create a Job Seeker or Recruiter account on Job Portal.",
+    robots: "noindex, follow",
+  });
   const navigate = useNavigate();
   const {
     register,

@@ -9,6 +9,10 @@ import {
 } from "../services/application.service.js";
 import { getJobById } from "../services/job.service.js";
 import Loader from "../components/Loader";
+import {
+  buildJobPostingJsonLd,
+  useDocumentMeta,
+} from "../hooks/useDocumentMeta";
 
 function JobDetails() {
   const { id } = useParams();
@@ -95,6 +99,37 @@ function JobDetails() {
       isActive = false;
     };
   }, [id, isAuthenticated, user?.role]);
+
+  const isValidPublicJob =
+    !loading &&
+    !error &&
+    Boolean(job) &&
+    job.isClosed !== true &&
+    job.expired !== true &&
+    String(job.status || "").toLowerCase() !== "closed";
+
+  const jobDescriptionSnippet = job?.description
+    ? `${job.title} at ${job.company}${job.location ? ` (${job.location})` : ""} — ${job.description.slice(0, 140)}`
+    : undefined;
+
+  useDocumentMeta({
+    title: loading
+      ? "Loading Job | Job Portal"
+      : isValidPublicJob
+        ? `${job.title} at ${job.company} | Job Portal`
+        : "Job Not Found | Job Portal",
+    description: isValidPublicJob
+      ? jobDescriptionSnippet
+      : "The requested job posting could not be loaded.",
+    robots: loading
+      ? "noindex, follow"
+      : isValidPublicJob
+        ? "index, follow"
+        : "noindex, nofollow",
+    canonicalPath: isValidPublicJob ? `/jobs/${job._id || id}` : null,
+    ogType: isValidPublicJob ? "article" : "website",
+    jsonLd: isValidPublicJob ? buildJobPostingJsonLd(job, id) : null,
+  });
 
   if (loading) {
     return (
