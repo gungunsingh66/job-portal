@@ -125,6 +125,93 @@ const getCurrentUser = asyncHandler(async (req, res) => {
     .json(new ApiResponse(200, req.user, "Current user fetched successfully"));
 });
 
+const getAuthSession = asyncHandler(async (req, res) => {
+  const accessToken =
+    req.cookies?.accessToken ||
+    req.header("Authorization")?.replace("Bearer ", "");
+  const incomingRefreshToken = req.cookies?.refreshToken;
+
+  if (!accessToken && !incomingRefreshToken) {
+    return res.status(200).json(
+      new ApiResponse(
+        200,
+        { authenticated: false, user: null },
+        "No active session",
+      ),
+    );
+  }
+
+  if (accessToken) {
+    try {
+      const decodedAccess = jwt.verify(
+        accessToken,
+        process.env.ACCESS_TOKEN_SECRET,
+      );
+      const user = await User.findById(decodedAccess._id).select(
+        "-password -refreshToken",
+      );
+
+      if (user) {
+        return res.status(200).json(
+          new ApiResponse(
+            200,
+            { authenticated: true, user },
+            "Session active",
+          ),
+        );
+      }
+    } catch {
+      // Access token expired or invalid; fall through to refresh token check.
+    }
+  }
+
+  if (incomingRefreshToken) {
+    try {
+      const decodedRefresh = jwt.verify(
+        incomingRefreshToken,
+        process.env.REFRESH_TOKEN_SECRET,
+      );
+      const user = await User.findById(decodedRefresh._id);
+
+      if (user && user.refreshToken === incomingRefreshToken) {
+        const { accessToken: newAccessToken, refreshToken: newRefreshToken } =
+          await generateAccessAndRefreshTokens(user._id);
+        const safeUser = await User.findById(user._id).select(
+          "-password -refreshToken",
+        );
+
+        if (safeUser) {
+          return res
+            .status(200)
+            .cookie("accessToken", newAccessToken, cookieOptions)
+            .cookie("refreshToken", newRefreshToken, cookieOptions)
+            .json(
+              new ApiResponse(
+                200,
+                { authenticated: true, user: safeUser },
+                "Session refreshed successfully",
+              ),
+            );
+        }
+      }
+    } catch {
+      // Refresh token expired or invalid; clear stale cookies below.
+    }
+  }
+
+  return res
+    .status(200)
+    .clearCookie("accessToken", cookieOptions)
+    .clearCookie("refreshToken", cookieOptions)
+    .json(
+      new ApiResponse(
+        200,
+        { authenticated: false, user: null },
+        "No active session",
+      ),
+    );
+});
+
 const logoutUser = asyncHandler(async (req, res) => {
   await User.findByIdAndUpdate(
     req.user._id,
@@ -348,6 +435,7 @@ export {
   registerUser,
   loginUser,
   getCurrentUser,
+  getAuthSession,
   logoutUser,
   refreshAccessToken,
   uploadResume,

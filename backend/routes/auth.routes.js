@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { registerUser, loginUser, getCurrentUser, logoutUser, refreshAccessToken, uploadResume, removeResume } from "../controllers/auth.controller.js";
+import { registerUser, loginUser, getCurrentUser, getAuthSession, logoutUser, refreshAccessToken, uploadResume, removeResume } from "../controllers/auth.controller.js";
 import { verifyJWT } from "../middleware/auth.middleware.js";
 import { registerSchema } from "../validators/auth.validator.js";
 import { loginSchema } from "../validators/auth.validator.js";
@@ -16,6 +16,7 @@ router.post(
     registerUser
 );
 router.route("/login").post(validate(loginSchema), loginUser);
+router.route("/session").get(getAuthSession);
 router.route("/current-user").get(verifyJWT, getCurrentUser);
 router.route("/logout").post(verifyJWT,logoutUser);
 router.route("/refresh-token").post(refreshAccessToken);

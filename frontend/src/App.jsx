@@ -2,58 +2,38 @@ import { useEffect } from "react";
 import { useDispatch } from "react-redux";
 
 import AppRoutes from "./routes/AppRoutes";
-import { getCurrentUser, refreshAccessToken } from "./services/auth.service";
+import { getAuthSession } from "./services/auth.service";
 import { loginSuccess, authCheckComplete } from "./features/auth/authSlice.js";
 
 function App() {
   const dispatch = useDispatch();
 
-//   useEffect(() => {
-//     const fetchCurrentUser = async () => {
-//       try {
-//         const response = await getCurrentUser();
-
-//         dispatch(loginSuccess(response.data));
-//       } catch (error) {
-//         dispatch(authCheckComplete());
-
-//         console.log(error);
-//       }
-//     };
-
-//     fetchCurrentUser();
-//   }, [dispatch]);
-
   useEffect(() => {
-    const fetchCurrentUser = async () => {
+    let isMounted = true;
+
+    const hydrateAuthSession = async () => {
       try {
-        let response;
+        const response = await getAuthSession();
 
-        try {
-          // First try existing access token
-          response = await getCurrentUser();
-        } catch (error) {
-          // Access token may be expired
-          if (error.response?.status === 401) {
-            // Try refreshing it ONCE
-            await refreshAccessToken();
+        if (!isMounted) return;
 
-            // Try current-user again
-            response = await getCurrentUser();
-          } else {
-            throw error;
-          }
+        if (response?.data?.authenticated && response?.data?.user) {
+          dispatch(loginSuccess(response.data.user));
+        } else {
+          dispatch(authCheckComplete());
         }
-
-        dispatch(loginSuccess(response.data));
-      } catch (error) {
-        console.log("No active session");
-
-        dispatch(authCheckComplete());
+      } catch {
+        if (isMounted) {
+          dispatch(authCheckComplete());
+        }
       }
     };
 
-    fetchCurrentUser();
+    hydrateAuthSession();
+
+    return () => {
+      isMounted = false;
+    };
   }, [dispatch]);
 
   return <AppRoutes />;
