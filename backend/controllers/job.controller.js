@@ -1,8 +1,8 @@
-import mongoose from "mongoose";
 import Job from "../models/job.model.js";
 import { ApiError } from "../utils/ApiError.js";
 import { ApiResponse } from "../utils/ApiResponse.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
+import { assertJobOwner, assertValidObjectId } from "../utils/authorization.js";
 
 const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -174,9 +174,7 @@ const getAllJobs = asyncHandler(async (req, res) => {
 const getJobById = asyncHandler(async (req, res) => {
     const { id } = req.params;
 
-    if (!mongoose.isValidObjectId(id)) {
-        throw new ApiError(400, "Invalid job ID");
-    }
+    assertValidObjectId(id, "Invalid job ID");
 
     const job = await Job.findById(id)
         .populate("recruiter", "name")
@@ -198,9 +196,7 @@ const getJobById = asyncHandler(async (req, res) => {
 const updateJob = asyncHandler(async (req, res) => {
     const { id } = req.params;
 
-    if (!mongoose.isValidObjectId(id)) {
-        throw new ApiError(400, "Invalid job ID");
-    }
+    assertValidObjectId(id, "Invalid job ID");
 
     const {
         title,
@@ -220,13 +216,7 @@ const updateJob = asyncHandler(async (req, res) => {
         throw new ApiError(404, "Job not found");
     }
 
-    // Only the recruiter who created the job can update it
-    if (job.recruiter.toString() !== req.user._id.toString()) {
-        throw new ApiError(
-            403,
-            "You are not authorized to update this job"
-        );
-    }
+    assertJobOwner(job, req.user._id, "You are not authorized to update this job");
 
     if (salary !== undefined) {
         const parsedSalary = Number(salary);
@@ -266,9 +256,7 @@ const updateJob = asyncHandler(async (req, res) => {
 const deleteJob = asyncHandler(async (req, res) => {
     const { id } = req.params;
 
-    if (!mongoose.isValidObjectId(id)) {
-        throw new ApiError(400, "Invalid job ID");
-    }
+    assertValidObjectId(id, "Invalid job ID");
 
     // Find Job
     const job = await Job.findById(id);
@@ -277,13 +265,7 @@ const deleteJob = asyncHandler(async (req, res) => {
         throw new ApiError(404, "Job not found");
     }
 
-    // Ownership Check
-    if (job.recruiter.toString() !== req.user._id.toString()) {
-        throw new ApiError(
-            403,
-            "You are not authorized to delete this job"
-        );
-    }
+    assertJobOwner(job, req.user._id, "You are not authorized to delete this job");
 
     // Delete Job
     await job.deleteOne();

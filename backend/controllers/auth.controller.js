@@ -283,6 +283,26 @@ const refreshAccessToken = asyncHandler(async (req, res) => {
     );
 });
 
+/**
+ * Delete a user's Cloudinary resume only if no submitted application references it.
+ */
+const deleteUnusedCloudinaryResume = async (userId, resume) => {
+  if (!resume?.publicId) {
+    return;
+  }
+
+  const applicationUsingResume = await Application.findOne({
+    applicant: userId,
+    resume: resume.url,
+  });
+
+  if (!applicationUsingResume) {
+    await cloudinary.uploader.destroy(resume.publicId, {
+      resource_type: "image",
+    });
+  }
+};
+
 const uploadResume = asyncHandler(async (req, res) => {
   if (!req.file) {
     throw new ApiError(400, "Resume file is required");
@@ -294,42 +314,8 @@ const uploadResume = asyncHandler(async (req, res) => {
     throw new ApiError(404, "User not found");
   }
 
-  // Delete old resume from Cloudinary if it exists
   if (user.resume) {
-    // const oldResumeUrl =
-    //   typeof user.resume === "string" ? user.resume : user.resume.url;
-    const oldResumeUrl = user.resume.url;
-
-    const applicationUsingResume = await Application.findOne({
-      applicant: user._id,
-      resume: oldResumeUrl,
-    });
-
-    if (!applicationUsingResume && user.resume.publicId) {
-      await cloudinary.uploader.destroy(user.resume.publicId, {
-        resource_type: "image",
-      });
-    }
-
-    // if (!applicationUsingResume) {
-    //   let oldPublicId;
-
-    //   if (typeof user.resume === "string") {
-    //     const match = oldResumeUrl.match(/\/upload\/(?:v\d+\/)?(.+)$/);
-
-    //     if (match) {
-    //       oldPublicId = match[1].replace(/\.[^/.]+$/, "");
-    //     }
-    //   } else {
-    //     oldPublicId = user.resume.publicId;
-    //   }
-
-    //   if (oldPublicId) {
-    //     await cloudinary.uploader.destroy(oldPublicId, {
-    //       resource_type: "image",
-    //     });
-    //   }
-    // }
+    await deleteUnusedCloudinaryResume(user._id, user.resume);
   }
 
   // Upload new resume
@@ -382,42 +368,7 @@ const removeResume = asyncHandler(async (req, res) => {
     throw new ApiError(404, "No resume found");
   }
 
-  // Get the current resume URL
-  // const resumeUrl =
-  //   typeof user.resume === "string" ? user.resume : user.resume.url;
-
-  const resumeUrl = user.resume.url;
-
-  // Check whether this resume was submitted with an application
-  const applicationUsingResume = await Application.findOne({
-    applicant: user._id,
-    resume: resumeUrl,
-  });
-
-  // Delete from Cloudinary only if no application uses it
-  // if (!applicationUsingResume) {
-  //   let publicId;
-
-  //   if (typeof user.resume === "string") {
-  //     const match = resumeUrl.match(/\/upload\/(?:v\d+\/)?(.+)$/);
-
-  //     if (match) {
-  //       publicId = match[1].replace(/\.[^/.]+$/, "");
-  //     }
-  //   } else {
-  //     publicId = user.resume.publicId;
-  //   }
-  if (!applicationUsingResume && user.resume.publicId) {
-    await cloudinary.uploader.destroy(user.resume.publicId, {
-      resource_type: "image",
-    });
-  }
-  //   if (publicId) {
-  //     await cloudinary.uploader.destroy(publicId, {
-  //       resource_type: "image",
-  //     });
-  //   }
-  // }
+  await deleteUnusedCloudinaryResume(user._id, user.resume);
 
   // Remove resume from user's profile
   user.resume = undefined;

@@ -206,5 +206,56 @@ describe("Step 4 forms (Login, Register, CreateJob, EditJob)", () => {
 
     expect(screen.getByDisplayValue("Senior React Dev")).toBeInTheDocument();
     expect(screen.getByDisplayValue("React, TypeScript")).toBeInTheDocument();
+
+    mockUpdateJob.mockResolvedValueOnce({ message: "Job updated" });
+    fireEvent.change(screen.getByLabelText("Requirements"), {
+      target: { value: "React, TypeScript, Vite" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Update Job" }));
+
+    await waitFor(() => {
+      expect(mockUpdateJob).toHaveBeenCalledWith(
+        "job-9",
+        expect.objectContaining({
+          title: "Senior React Dev",
+          requirements: ["React", "TypeScript", "Vite"],
+        }),
+      );
+    });
+  });
+
+  it("EditJob shows error alert and retries loading job details", async () => {
+    mockGetJobById
+      .mockRejectedValueOnce({ response: { data: { message: "Load error" } } })
+      .mockResolvedValueOnce({
+        data: {
+          title: "Recovered Job",
+          company: "Acme",
+          location: "Pune",
+          salary: 1000000,
+          jobType: "Full-time",
+          experienceLevel: "Mid-Level",
+          description: "Recovered description",
+          requirements: ["Node.js"],
+        },
+      });
+
+    render(
+      <MemoryRouter initialEntries={["/recruiter/edit-job/job-10"]}>
+        <Routes>
+          <Route path="/recruiter/edit-job/:id" element={<EditJob />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent("Load error");
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+
+    await waitFor(() => {
+      expect(screen.getByDisplayValue("Recovered Job")).toBeInTheDocument();
+    });
   });
 });
