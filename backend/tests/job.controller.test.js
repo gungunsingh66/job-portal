@@ -22,8 +22,11 @@ vi.mock("../models/job.model.js", () => ({
 
 import {
   createJob,
+  deleteJob,
   getAllJobs,
   getJobById,
+  getMyJobs,
+  invalidateLocationsCache,
   updateJob,
 } from "../controllers/job.controller.js";
 
@@ -46,6 +49,7 @@ const createMockRes = () => {
 describe("job.controller", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    invalidateLocationsCache();
     mockJobDistinct.mockResolvedValue([]);
   });
 
@@ -295,5 +299,159 @@ describe("job.controller", () => {
       "Salary must be a non-negative number",
     );
     expect(fakeJob.save).not.toHaveBeenCalled();
+  });
+
+  it("caches availableLocations within TTL and refreshes after TTL expiration", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-12-06T10:00:00.000Z"));
+      const leanMock = vi.fn().mockResolvedValue([]);
+      mockJobFind.mockReturnValue({
+        populate: () => ({
+          sort: () => ({
+            skip: () => ({
+              limit: () => ({ lean: leanMock }),
+            }),
+          }),
+        }),
+      });
+      mockJobCountDocuments.mockResolvedValue(0);
+      mockJobDistinct
+        .mockResolvedValueOnce(["Pune", "Delhi"])
+        .mockResolvedValueOnce(["Mumbai"]);
+
+      const res1 = createMockRes();
+      await getAllJobs({ query: {} }, res1, vi.fn());
+      expect(mockJobDistinct).toHaveBeenCalledTimes(1);
+      expect(res1.body.data.availableLocations).toEqual(["Delhi", "Pune"]);
+
+      // Second call within 60s TTL uses cache without calling Job.distinct again
+      vi.advanceTimersByTime(30 * 1000);
+      const res2 = createMockRes();
+      await getAllJobs({ query: {} }, res2, vi.fn());
+      expect(mockJobDistinct).toHaveBeenCalledTimes(1);
+      expect(res2.body.data.availableLocations).toEqual(["Delhi", "Pune"]);
+
+      // Advance past 60s TTL -> refreshes from Job.distinct
+      vi.advanceTimersByTime(31 * 1000);
+      const res3 = createMockRes();
+      await getAllJobs({ query: {} }, res3, vi.fn());
+      expect(mockJobDistinct).toHaveBeenCalledTimes(2);
+      expect(res3.body.data.availableLocations).toEqual(["Mumbai"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("invalidates availableLocations cache on createJob, updateJob, and deleteJob", async () => {
+    const leanMock = vi.fn().mockResolvedValue([]);
+    mockJobFind.mockReturnValue({
+      populate: () => ({
+        sort: () => ({
+          skip: () => ({
+            limit: () => ({ lean: leanMock }),
+          }),
+        }),
+      }),
+    });
+    mockJobCountDocuments.mockResolvedValue(0);
+    mockJobDistinct
+      .mockResolvedValueOnce(["Delhi"])
+      .mockResolvedValueOnce(["Delhi", "Chennai"])
+      .mockResolvedValueOnce(["Bengaluru", "Delhi"])
+      .mockResolvedValueOnce(["Delhi"]);
+
+    // Populate cache
+    await getAllJobs({ query: {} }, createMockRes(), vi.fn());
+    expect(mockJobDistinct).toHaveBeenCalledTimes(1);
+
+    // createJob invalidates cache
+    mockJobCreate.mockResolvedValueOnce({ _id: "j-new", location: "Chennai" });
+    await createJob(
+      {
+        user: { _id: "r1" },
+        body: {
+          title: "Dev",
+          company: "Acme",
+          location: "Chennai",
+          salary: 800000,
+          jobType: "Full-time",
+          experienceLevel: "Junior",
+          description: "Build",
+          requirements: ["Node.js"],
+        },
+      },
+      createMockRes(),
+      vi.fn(),
+    );
+    const afterCreate = createMockRes();
+    await getAllJobs({ query: {} }, afterCreate, vi.fn());
+    expect(mockJobDistinct).toHaveBeenCalledTimes(2);
+    expect(afterCreate.body.data.availableLocations).toEqual([
+      "Chennai",
+      "Delhi",
+    ]);
+
+    // updateJob invalidates cache
+    const validId = new mongoose.Types.ObjectId().toString();
+    mockJobFindById.mockResolvedValueOnce({
+      _id: validId,
+      recruiter: "r1",
+      title: "Dev",
+      company: "Acme",
+      location: "Chennai",
+      salary: 800000,
+      jobType: "Full-time",
+      experienceLevel: "Junior",
+      description: "Build",
+      requirements: ["Node.js"],
+      save: vi.fn().mockResolvedValue({ _id: validId, location: "Bengaluru" }),
+    });
+    await updateJob(
+      { params: { id: validId }, user: { _id: "r1" }, body: { location: "Bengaluru" } },
+      createMockRes(),
+      vi.fn(),
+    );
+    const afterUpdate = createMockRes();
+    await getAllJobs({ query: {} }, afterUpdate, vi.fn());
+    expect(mockJobDistinct).toHaveBeenCalledTimes(3);
+    expect(afterUpdate.body.data.availableLocations).toEqual([
+      "Bengaluru",
+      "Delhi",
+    ]);
+
+    // deleteJob invalidates cache
+    mockJobFindById.mockResolvedValueOnce({
+      _id: validId,
+      recruiter: "r1",
+      deleteOne: vi.fn().mockResolvedValue({ deletedCount: 1 }),
+    });
+    await deleteJob(
+      { params: { id: validId }, user: { _id: "r1" } },
+      createMockRes(),
+      vi.fn(),
+    );
+    const afterDelete = createMockRes();
+    await getAllJobs({ query: {} }, afterDelete, vi.fn());
+    expect(mockJobDistinct).toHaveBeenCalledTimes(4);
+    expect(afterDelete.body.data.availableLocations).toEqual(["Delhi"]);
+  });
+
+  it("getMyJobs uses lean() and returns recruiter jobs", async () => {
+    const fakeJobs = [{ _id: "j1", title: "Frontend Dev" }];
+    const leanMock = vi.fn().mockResolvedValue(fakeJobs);
+    const sortMock = vi.fn(() => ({ lean: leanMock }));
+    mockJobFind.mockReturnValueOnce({ sort: sortMock });
+
+    const res = createMockRes();
+    const next = vi.fn();
+    await getMyJobs({ user: { _id: "r1" } }, res, next);
+
+    expect(next).not.toHaveBeenCalled();
+    expect(mockJobFind).toHaveBeenCalledWith({ recruiter: "r1" });
+    expect(sortMock).toHaveBeenCalledWith({ createdAt: -1 });
+    expect(leanMock).toHaveBeenCalledTimes(1);
+    expect(res.statusCode).toBe(200);
+    expect(res.body.data).toEqual(fakeJobs);
   });
 });

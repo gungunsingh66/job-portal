@@ -11,10 +11,24 @@ import {
   getRefreshTokenCookieOptions,
 } from "../utils/cookieOptions.js";
 
+const sanitizeUser = (userDoc) => {
+  if (!userDoc) return null;
+  const raw =
+    typeof userDoc.toObject === "function" ? userDoc.toObject() : { ...userDoc };
+  delete raw.password;
+  delete raw.refreshToken;
+  return raw;
+};
+
 // Generate Access & Refresh Tokens
-const generateAccessAndRefreshTokens = async (userId) => {
+const generateAccessAndRefreshTokens = async (userOrId) => {
   try {
-    const user = await User.findById(userId);
+    const user =
+      typeof userOrId === "object" &&
+      userOrId !== null &&
+      typeof userOrId.generateAccessToken === "function"
+        ? userOrId
+        : await User.findById(userOrId);
 
     if (!user) {
       throw new ApiError(404, "User not found");
@@ -40,8 +54,8 @@ const generateAccessAndRefreshTokens = async (userId) => {
 const registerUser = asyncHandler(async (req, res) => {
   const { name, email, password, role } = req.body;
 
-  // Check existing user
-  const existingUser = await User.findOne({ email });
+  // Check existing user (project only _id and lean in query options)
+  const existingUser = await User.findOne({ email }, "_id", { lean: true });
 
   if (existingUser) {
     throw new ApiError(409, "User already exists");
@@ -55,14 +69,11 @@ const registerUser = asyncHandler(async (req, res) => {
     role,
   });
 
-  // Fetch created user without sensitive fields
-  const createdUser = await User.findById(user._id).select(
-    "-password -refreshToken",
-  );
-
-  if (!createdUser) {
+  if (!user) {
     throw new ApiError(500, "Failed to register user");
   }
+
+  const createdUser = sanitizeUser(user);
 
   // Response (explicit login required after registration)
   return res.status(201).json(
@@ -92,12 +103,10 @@ const loginUser = asyncHandler(async (req, res) => {
   }
 
   const { accessToken, refreshToken } = await generateAccessAndRefreshTokens(
-    user._id,
+    user,
   );
 
-  const loggedInUser = await User.findById(user._id).select(
-    "-password -refreshToken",
-  );
+  const loggedInUser = sanitizeUser(user);
 
   return res
     .status(200)
@@ -170,10 +179,8 @@ const getAuthSession = asyncHandler(async (req, res) => {
 
       if (user && user.refreshToken === incomingRefreshToken) {
         const { accessToken: newAccessToken, refreshToken: newRefreshToken } =
-          await generateAccessAndRefreshTokens(user._id);
-        const safeUser = await User.findById(user._id).select(
-          "-password -refreshToken",
-        );
+          await generateAccessAndRefreshTokens(user);
+        const safeUser = sanitizeUser(user);
 
         if (safeUser) {
           return res
@@ -265,7 +272,7 @@ const refreshAccessToken = asyncHandler(async (req, res) => {
   }
 
   const { accessToken, refreshToken } = await generateAccessAndRefreshTokens(
-    user._id,
+    user,
   );
 
   return res

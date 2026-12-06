@@ -16,7 +16,8 @@ import {
 
 function JobDetails() {
   const { id } = useParams();
-  const { user, isAuthenticated } = useSelector((state) => state.auth);
+  const isAuthenticated = useSelector((state) => state.auth.isAuthenticated);
+  const userRole = useSelector((state) => state.auth.user?.role);
 
   const [job, setJob] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -75,7 +76,7 @@ function JobDetails() {
   }, [id, retryCount]);
 
   useEffect(() => {
-    if (!isAuthenticated || user?.role !== "jobseeker") {
+    if (!isAuthenticated || userRole !== "jobseeker") {
       setHasApplied(false);
       return;
     }
@@ -98,7 +99,7 @@ function JobDetails() {
     return () => {
       isActive = false;
     };
-  }, [id, isAuthenticated, user?.role]);
+  }, [id, isAuthenticated, userRole]);
 
   const isValidPublicJob =
     !loading &&
@@ -168,7 +169,7 @@ function JobDetails() {
   }
 
   const handleApply = async () => {
-    if (!isAuthenticated || user?.role !== "jobseeker" || applying) {
+    if (!isAuthenticated || userRole !== "jobseeker" || applying) {
       return;
     }
 
@@ -272,7 +273,7 @@ function JobDetails() {
               </Link>
             </div>
           </div>
-        ) : user?.role === "jobseeker" ? (
+        ) : userRole === "jobseeker" ? (
           <>
             {!hasApplied && (
               <div className="mt-6 sm:mt-8">

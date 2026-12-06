@@ -8,7 +8,8 @@ import { logout } from "../services/auth.service.js";
 import { logoutSuccess } from "../features/auth/authSlice.js";
 
 function Navbar() {
-  const { user, isAuthenticated } = useSelector((state) => state.auth);
+  const isAuthenticated = useSelector((state) => state.auth.isAuthenticated);
+  const userRole = useSelector((state) => state.auth.user?.role);
   const dispatch = useDispatch();
   const navigate = useNavigate();
   const location = useLocation();
@@ -77,7 +78,7 @@ function Navbar() {
           Home
         </Link>
 
-        {isAuthenticated && user?.role === "recruiter" && (
+        {isAuthenticated && userRole === "recruiter" && (
           <Link
             to="/recruiter/dashboard"
             onClick={closeMenu}
@@ -110,7 +111,7 @@ function Navbar() {
           </>
         ) : (
           <>
-            {user?.role === "jobseeker" && (
+            {userRole === "jobseeker" && (
               <>
                 <Link
                   to="/my-applications"

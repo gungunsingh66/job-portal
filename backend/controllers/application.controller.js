@@ -12,7 +12,14 @@ const applyForJob = asyncHandler(async (req, res) => {
   assertValidObjectId(id, "Invalid job ID");
   const { coverLetter = "" } = req.body || {};
 
-  const user = await User.findById(req.user._id);
+  const [user, job, existingApplication] = await Promise.all([
+    User.findById(req.user._id).select("resume").lean(),
+    Job.findById(id).select("recruiter").lean(),
+    Application.exists({
+      applicant: req.user._id,
+      job: id,
+    }),
+  ]);
 
   if (!user) {
     throw new ApiError(404, "User not found");
@@ -22,8 +29,6 @@ const applyForJob = asyncHandler(async (req, res) => {
     throw new ApiError(400, "Please upload your resume before applying");
   }
 
-  const job = await Job.findById(id);
-
   if (!job) {
     throw new ApiError(404, "Job not found");
   }
@@ -31,11 +36,6 @@ const applyForJob = asyncHandler(async (req, res) => {
   if (job.recruiter.toString() === req.user._id.toString()) {
     throw new ApiError(400, "You cannot apply to your own job");
   }
-
-  const existingApplication = await Application.findOne({
-    applicant: req.user._id,
-    job: id,
-  });
 
   if (existingApplication) {
     throw new ApiError(409, "You have already applied for this job");
@@ -69,7 +69,8 @@ const getMyApplications = asyncHandler(async (req, res) => {
     })
     .sort({
       createdAt: -1,
-    });
+    })
+    .lean();
 
   return res
     .status(200)
@@ -83,7 +84,7 @@ const getJobApplicants = asyncHandler(async (req, res) => {
 
   assertValidObjectId(id, "Invalid job ID");
 
-  const job = await Job.findById(id);
+  const job = await Job.findById(id).select("recruiter").lean();
 
   if (!job) {
     throw new ApiError(404, "Job not found");
@@ -101,7 +102,8 @@ const getJobApplicants = asyncHandler(async (req, res) => {
     .populate("applicant", "name email profilePic")
     .sort({
       createdAt: -1,
-    });
+    })
+    .lean();
 
   return res
     .status(200)
@@ -128,7 +130,7 @@ const updateApplicationStatus = asyncHandler(async (req, res) => {
     throw new ApiError(404, "Application not found");
   }
 
-  const job = await Job.findById(application.job);
+  const job = await Job.findById(application.job).select("recruiter").lean();
 
   if (!job) {
     throw new ApiError(404, "Job not found");
@@ -171,7 +173,7 @@ const checkApplicationStatus = asyncHandler(async (req, res) => {
 
   assertValidObjectId(id, "Invalid job ID");
 
-  const application = await Application.findOne({
+  const applicationExists = await Application.exists({
     applicant: req.user._id,
     job: id,
   });
@@ -180,7 +182,7 @@ const checkApplicationStatus = asyncHandler(async (req, res) => {
     new ApiResponse(
       200,
       {
-        applied: !!application,
+        applied: Boolean(applicationExists),
       },
       "Application status fetched successfully",
     ),

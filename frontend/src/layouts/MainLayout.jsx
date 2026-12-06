@@ -1,5 +1,7 @@
+import { Suspense } from "react";
 import { Outlet } from "react-router-dom";
 import Navbar from "../components/Navbar";
+import Loader from "../components/Loader";
 
 function MainLayout() {
   return (
@@ -20,7 +22,9 @@ function MainLayout() {
         tabIndex={-1}
         className="min-h-[calc(100vh-4rem)] focus:outline-none"
       >
-        <Outlet />
+        <Suspense fallback={<Loader message="Loading page..." />}>
+          <Outlet />
+        </Suspense>
       </main>
     </>
   );

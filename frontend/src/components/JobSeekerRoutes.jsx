@@ -2,16 +2,13 @@ import { Navigate } from "react-router-dom";
 import { useSelector } from "react-redux";
 
 function JobSeekerRoute({ children }) {
+  const userRole = useSelector((state) => state.auth.user?.role);
 
-    const { user } = useSelector(
-        (state) => state.auth
-    );
+  if (userRole !== "jobseeker") {
+    return <Navigate to="/" replace />;
+  }
 
-    if (user?.role !== "jobseeker") {
-        return <Navigate to="/" replace />;
-    }
-
-    return children;
+  return children;
 }
 
 export default JobSeekerRoute;
