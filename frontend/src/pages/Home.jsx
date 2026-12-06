@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { getAllJobs } from "../services/job.service.js";
 import JobCard from "../components/JobCard";
 import Loader from "../components/Loader";
+import { useDocumentMeta } from "../hooks/useDocumentMeta";
 
 function mergeLocations(existing, incoming) {
   const seen = new Set();
@@ -22,6 +23,14 @@ function mergeLocations(existing, incoming) {
 }
 
 function Home() {
+  useDocumentMeta({
+    title: "Job Portal — Find Jobs & Hire Talent",
+    description:
+      "Browse job openings by role, location, and experience level, or post openings and review applicants on Job Portal.",
+    robots: "index, follow",
+    canonicalPath: "/",
+  });
+
   const [jobs, setJobs] = useState([]);
   const [availableLocations, setAvailableLocations] = useState([]);
   const [page, setPage] = useState(1);

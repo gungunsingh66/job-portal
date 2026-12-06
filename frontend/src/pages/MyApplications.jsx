@@ -2,8 +2,14 @@ import { useEffect, useState } from "react";
 import toast from "react-hot-toast";
 import { getMyApplications } from "../services/application.service.js";
 import Loader from "../components/Loader";
+import { useDocumentMeta } from "../hooks/useDocumentMeta";
 
 function MyApplications() {
+  useDocumentMeta({
+    title: "My Applications | Job Portal",
+    description: "View the status of jobs you have applied to.",
+    robots: "noindex, nofollow",
+  });
   const [applications, setApplications] = useState([]);
   const [loading, setLoading] = useState(true);
 

@@ -7,8 +7,14 @@ import {
   updateApplicationStatus,
 } from "../../services/application.service.js";
 import Loader from "../../components/Loader";
+import { useDocumentMeta } from "../../hooks/useDocumentMeta";
 
 function JobApplicants() {
+  useDocumentMeta({
+    title: "Job Applicants | Job Portal",
+    description: "Review candidates who applied to your job posting.",
+    robots: "noindex, nofollow",
+  });
   const { id } = useParams();
   const [applications, setApplications] = useState([]);
   const [loading, setLoading] = useState(true);
