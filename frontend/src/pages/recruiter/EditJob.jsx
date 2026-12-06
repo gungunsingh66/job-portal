@@ -1,38 +1,57 @@
-import { useParams, useNavigate } from "react-router-dom";
-import { useEffect } from "react";
+import { useParams, useNavigate, Link } from "react-router-dom";
+import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import toast from "react-hot-toast";
 
 import { getJobById, updateJob } from "../../services/job.service.js";
+import Loader from "../../components/Loader";
 
 function EditJob() {
   const { id } = useParams();
 
   const navigate = useNavigate();
 
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(null);
+  const [retryCount, setRetryCount] = useState(0);
+
   const {
     register,
     handleSubmit,
     reset,
-    formState: { errors },
+    formState: { errors, isSubmitting },
   } = useForm();
 
   useEffect(() => {
-    let isActive = true;
+    const controller = new AbortController();
 
     const fetchJob = async () => {
       try {
-        const response = await getJobById(id);
+        setLoading(true);
+        setLoadError(null);
 
-        if (!isActive) return;
+        const response = await getJobById(id, { signal: controller.signal });
+
+        if (controller.signal.aborted) return;
 
         reset({
           ...response.data,
-          requirements: (response.data.requirements || []).join(", "),
+          requirements: (response.data?.requirements || []).join(", "),
         });
-      } catch {
-        if (isActive) {
-          toast.error("Failed to load job details");
+      } catch (err) {
+        if (
+          err?.name === "CanceledError" ||
+          err?.code === "ERR_CANCELED" ||
+          controller.signal.aborted
+        ) {
+          return;
+        }
+        setLoadError(
+          err?.response?.data?.message || "Failed to load job details.",
+        );
+      } finally {
+        if (!controller.signal.aborted) {
+          setLoading(false);
         }
       }
     };
@@ -40,17 +59,21 @@ function EditJob() {
     fetchJob();
 
     return () => {
-      isActive = false;
+      controller.abort();
     };
-  }, [id, reset]);
+  }, [id, reset, retryCount]);
 
   const onSubmit = async (data) => {
     try {
-      data.requirements = data.requirements
-        .split(",")
-        .map((item) => item.trim());
+      const payload = {
+        ...data,
+        requirements: data.requirements
+          .split(",")
+          .map((item) => item.trim())
+          .filter(Boolean),
+      };
 
-      const response = await updateJob(id, data);
+      const response = await updateJob(id, payload);
 
       toast.success(response.message);
 
@@ -60,6 +83,44 @@ function EditJob() {
     }
   };
 
+  if (loading) {
+    return (
+      <div className="px-4 py-6 sm:px-6 sm:py-10">
+        <div className="max-w-3xl mx-auto bg-white shadow-lg rounded-lg p-5 sm:p-8">
+          <Loader message="Loading job details..." />
+        </div>
+      </div>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <div className="px-4 py-6 sm:px-6 sm:py-10">
+        <div
+          role="alert"
+          className="max-w-3xl mx-auto bg-red-50 border border-red-200 rounded-lg p-6 sm:p-8 text-center"
+        >
+          <p className="text-red-700 font-medium mb-4">{loadError}</p>
+          <div className="flex flex-wrap justify-center gap-3">
+            <button
+              type="button"
+              onClick={() => setRetryCount((prev) => prev + 1)}
+              className="bg-blue-600 text-white px-5 py-2 rounded-lg hover:bg-blue-700 transition"
+            >
+              Retry
+            </button>
+            <Link
+              to="/recruiter/dashboard"
+              className="border border-gray-300 bg-white text-gray-800 px-5 py-2 rounded-lg hover:bg-gray-100 transition"
+            >
+              Back to Dashboard
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="px-4 py-6 sm:px-6 sm:py-10">
       <div className="max-w-3xl mx-auto bg-white shadow-lg rounded-lg p-5 sm:p-8">
@@ -67,7 +128,7 @@ function EditJob() {
           Edit Job
         </h1>
 
-        <form onSubmit={handleSubmit(onSubmit)}>
+        <form noValidate onSubmit={handleSubmit(onSubmit)}>
           <div className="mb-5">
             <label htmlFor="edit-job-title" className="block mb-2 font-medium">
               Job Title
@@ -82,6 +143,8 @@ function EditJob() {
               className="w-full min-w-0 border rounded-lg p-3 text-sm sm:text-base"
               {...register("title", {
                 required: "Job title is required",
+                validate: (value) =>
+                  value.trim() !== "" || "Job title cannot be empty",
               })}
             />
 
@@ -115,6 +178,8 @@ function EditJob() {
               }
               {...register("company", {
                 required: "Company name is required",
+                validate: (value) =>
+                  value.trim() !== "" || "Company name cannot be empty",
               })}
             />
 
@@ -148,6 +213,8 @@ function EditJob() {
               }
               {...register("location", {
                 required: "Location is required",
+                validate: (value) =>
+                  value.trim() !== "" || "Location cannot be empty",
               })}
             />
 
@@ -173,12 +240,17 @@ function EditJob() {
             <input
               id="edit-job-salary"
               type="number"
+              min="0"
               className="w-full min-w-0 border rounded-lg p-3 text-sm sm:text-base"
               placeholder="1200000"
               aria-invalid={Boolean(errors.salary)}
               aria-describedby={errors.salary ? "edit-salary-error" : undefined}
               {...register("salary", {
                 required: "Salary is required",
+                valueAsNumber: true,
+                validate: (value) =>
+                  (Number.isFinite(value) && value >= 0) ||
+                  "Salary must be a non-negative number",
               })}
             />
 
@@ -283,6 +355,8 @@ function EditJob() {
               }
               {...register("description", {
                 required: "Description is required",
+                validate: (value) =>
+                  value.trim() !== "" || "Description cannot be empty",
               })}
             />
 
@@ -316,6 +390,15 @@ function EditJob() {
               }
               {...register("requirements", {
                 required: "Requirements are required",
+                validate: (value) => {
+                  const items = String(value || "")
+                    .split(",")
+                    .map((item) => item.trim())
+                    .filter(Boolean);
+                  return (
+                    items.length > 0 || "Please enter at least one requirement"
+                  );
+                },
               })}
             />
 
@@ -332,9 +415,10 @@ function EditJob() {
 
           <button
             type="submit"
-            className="w-full bg-blue-600 text-white font-semibold py-3 rounded-lg hover:bg-blue-700 transition"
+            disabled={isSubmitting}
+            className="w-full bg-blue-600 text-white font-semibold py-3 rounded-lg hover:bg-blue-700 disabled:opacity-50 transition"
           >
-            Update Job
+            {isSubmitting ? "Updating Job..." : "Update Job"}
           </button>
         </form>
       </div>

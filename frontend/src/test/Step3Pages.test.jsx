@@ -55,6 +55,14 @@ describe("Step 3 pages (RecruiterDashboard, MyApplications, Profile)", () => {
     });
 
     fireEvent.click(screen.getByRole("button", { name: "Delete React Engineer" }));
+    expect(screen.getByRole("alert")).toHaveTextContent('Delete "React Engineer"?');
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(mockDeleteJob).not.toHaveBeenCalled();
+    expect(screen.getByText("React Engineer")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete React Engineer" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm Delete" }));
 
     await waitFor(() => {
       expect(mockDeleteJob).toHaveBeenCalledWith("j1");

@@ -8,6 +8,8 @@ import Loader from "../../components/Loader";
 function RecruiterDashboard() {
   const [jobs, setJobs] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+  const [deletingId, setDeletingId] = useState(null);
 
   const fetchJobs = async () => {
     try {
@@ -27,14 +29,20 @@ function RecruiterDashboard() {
   }, []);
 
   const handleDelete = async (id) => {
+    if (deletingId) return;
+
     try {
+      setDeletingId(id);
       const response = await deleteJob(id);
 
       toast.success(response.message);
 
       setJobs((prevJobs) => prevJobs.filter((job) => job._id !== id));
+      setConfirmDeleteId(null);
     } catch (error) {
       toast.error(error.response?.data?.message || "Failed to delete job");
+    } finally {
+      setDeletingId(null);
     }
   };
 
@@ -64,49 +72,82 @@ function RecruiterDashboard() {
               </p>
             </div>
           ) : (
-            jobs.map((job) => (
-              <article
-                key={job._id}
-                className="bg-white shadow rounded-lg p-4 sm:p-6 flex flex-col md:flex-row md:justify-between md:items-center gap-4"
-              >
-                <div className="min-w-0 break-words">
-                  <h2 className="text-lg sm:text-xl font-semibold">
-                    {job.title}
-                  </h2>
+            jobs.map((job) => {
+              const isConfirming = confirmDeleteId === job._id;
+              const isDeleting = deletingId === job._id;
 
-                  <p className="text-gray-700">{job.company}</p>
+              return (
+                <article
+                  key={job._id}
+                  className="bg-white shadow rounded-lg p-4 sm:p-6 flex flex-col md:flex-row md:justify-between md:items-center gap-4"
+                >
+                  <div className="min-w-0 break-words">
+                    <h2 className="text-lg sm:text-xl font-semibold">
+                      {job.title}
+                    </h2>
 
-                  <p className="text-gray-600">{job.location}</p>
-                </div>
+                    <p className="text-gray-700">{job.company}</p>
 
-                <div className="flex flex-wrap gap-2 sm:gap-3 shrink-0">
-                  <Link
-                    to={`/recruiter/edit-job/${job._id}`}
-                    aria-label={`Edit ${job.title}`}
-                    className="flex-1 sm:flex-none text-center bg-yellow-500 text-gray-950 font-medium px-4 py-2 rounded hover:bg-yellow-400 transition"
-                  >
-                    Edit
-                  </Link>
+                    <p className="text-gray-600">{job.location}</p>
+                  </div>
 
-                  <button
-                    type="button"
-                    onClick={() => handleDelete(job._id)}
-                    aria-label={`Delete ${job.title}`}
-                    className="flex-1 sm:flex-none text-center bg-red-600 text-white px-4 py-2 rounded hover:bg-red-700 transition"
-                  >
-                    Delete
-                  </button>
+                  <div className="flex flex-wrap gap-2 sm:gap-3 shrink-0 items-center">
+                    <Link
+                      to={`/recruiter/edit-job/${job._id}`}
+                      aria-label={`Edit ${job.title}`}
+                      className="flex-1 sm:flex-none text-center bg-yellow-500 text-gray-950 font-medium px-4 py-2 rounded hover:bg-yellow-400 transition"
+                    >
+                      Edit
+                    </Link>
 
-                  <Link
-                    to={`/recruiter/jobs/${job._id}/applicants`}
-                    aria-label={`View applicants for ${job.title}`}
-                    className="w-full sm:w-auto text-center bg-green-700 text-white px-4 py-2 rounded hover:bg-green-800 transition"
-                  >
-                    View Applicants
-                  </Link>
-                </div>
-              </article>
-            ))
+                    {!isConfirming ? (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(job._id)}
+                        disabled={Boolean(deletingId)}
+                        aria-label={`Delete ${job.title}`}
+                        className="flex-1 sm:flex-none text-center bg-red-600 text-white px-4 py-2 rounded hover:bg-red-700 disabled:opacity-50 transition"
+                      >
+                        Delete
+                      </button>
+                    ) : (
+                      <div
+                        role="alert"
+                        className="w-full sm:w-auto flex flex-wrap items-center gap-2 bg-red-50 border border-red-200 rounded-lg p-2"
+                      >
+                        <span className="text-sm text-red-700 font-medium">
+                          Delete "{job.title}"?
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleDelete(job._id)}
+                          disabled={isDeleting}
+                          className="bg-red-600 text-white text-sm px-3 py-1.5 rounded hover:bg-red-700 disabled:opacity-50 transition"
+                        >
+                          {isDeleting ? "Deleting..." : "Confirm Delete"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(null)}
+                          disabled={isDeleting}
+                          className="border border-gray-300 bg-white text-gray-800 text-sm px-3 py-1.5 rounded hover:bg-gray-100 disabled:opacity-50 transition"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    )}
+
+                    <Link
+                      to={`/recruiter/jobs/${job._id}/applicants`}
+                      aria-label={`View applicants for ${job.title}`}
+                      className="w-full sm:w-auto text-center bg-green-700 text-white px-4 py-2 rounded hover:bg-green-800 transition"
+                    >
+                      View Applicants
+                    </Link>
+                  </div>
+                </article>
+              );
+            })
           )}
         </div>
       )}

@@ -56,7 +56,7 @@ describe("JobDetails page", () => {
     vi.clearAllMocks();
   });
 
-  it("loads public job details without calling checkApplicationStatus for guests", async () => {
+  it("shows login and register callout to guests without calling checkApplicationStatus", async () => {
     mockGetJobById.mockResolvedValueOnce({ data: sampleJob });
 
     renderJobDetails({ user: null, isAuthenticated: false, authLoading: false });
@@ -67,6 +67,39 @@ describe("JobDetails page", () => {
 
     expect(mockGetJobById).toHaveBeenCalledTimes(1);
     expect(mockCheckApplicationStatus).not.toHaveBeenCalled();
+    expect(
+      screen.getByRole("link", { name: "Login to Apply" }),
+    ).toHaveAttribute("href", "/login");
+    expect(
+      screen.getByRole("link", { name: "Create Account" }),
+    ).toHaveAttribute("href", "/register");
+    expect(
+      screen.queryByRole("button", { name: "Apply Now" }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Cover Letter")).not.toBeInTheDocument();
+  });
+
+  it("hides application controls for authenticated recruiters", async () => {
+    mockGetJobById.mockResolvedValueOnce({ data: sampleJob });
+
+    renderJobDetails({
+      user: { _id: "r1", role: "recruiter" },
+      isAuthenticated: true,
+      authLoading: false,
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText("Full Stack Developer")).toBeInTheDocument();
+    });
+
+    expect(mockCheckApplicationStatus).not.toHaveBeenCalled();
+    expect(
+      screen.queryByRole("button", { name: "Apply Now" }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Cover Letter")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("link", { name: "Login to Apply" }),
+    ).not.toBeInTheDocument();
   });
 
   it("checks application status for authenticated job seekers", async () => {

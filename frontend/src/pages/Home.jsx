@@ -3,8 +3,29 @@ import { getAllJobs } from "../services/job.service.js";
 import JobCard from "../components/JobCard";
 import Loader from "../components/Loader";
 
+function mergeLocations(existing, incoming) {
+  const seen = new Set();
+  const merged = [];
+
+  for (const raw of [...existing, ...incoming]) {
+    if (typeof raw !== "string") continue;
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    const key = trimmed.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      merged.push(trimmed);
+    }
+  }
+
+  return merged.sort((a, b) => a.localeCompare(b));
+}
+
 function Home() {
   const [jobs, setJobs] = useState([]);
+  const [availableLocations, setAvailableLocations] = useState([]);
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [isSlowLoad, setIsSlowLoad] = useState(false);
@@ -26,6 +47,7 @@ function Home() {
 
     const timer = setTimeout(() => {
       setDebouncedKeyword(keyword);
+      setPage(1);
     }, 500);
 
     return () => {
@@ -57,7 +79,7 @@ function Home() {
           location,
           jobType,
           experience,
-          { signal: controller.signal },
+          { page, signal: controller.signal },
         );
 
         if (
@@ -67,7 +89,18 @@ function Home() {
           return;
         }
 
-        setJobs(response?.data?.jobs ?? []);
+        const fetchedJobs = response?.data?.jobs ?? [];
+        const responseLocations = response?.data?.availableLocations;
+
+        setJobs(fetchedJobs);
+        setTotalPages(Math.max(1, response?.data?.totalPages ?? 1));
+
+        if (Array.isArray(responseLocations)) {
+          setAvailableLocations(mergeLocations([], responseLocations));
+        } else {
+          const derived = fetchedJobs.map((job) => job.location).filter(Boolean);
+          setAvailableLocations((prev) => mergeLocations(prev, derived));
+        }
       } catch (err) {
         if (
           err?.name === "CanceledError" ||
@@ -99,11 +132,26 @@ function Home() {
     return () => {
       controller.abort();
     };
-  }, [debouncedKeyword, location, jobType, experience, retryCount]);
+  }, [debouncedKeyword, location, jobType, experience, page, retryCount]);
 
   const hasActiveFilters = Boolean(
     keyword || debouncedKeyword || location || jobType || experience,
   );
+
+  const handleLocationChange = (value) => {
+    setLocation(value);
+    setPage(1);
+  };
+
+  const handleJobTypeChange = (value) => {
+    setJobType(value);
+    setPage(1);
+  };
+
+  const handleExperienceChange = (value) => {
+    setExperience(value);
+    setPage(1);
+  };
 
   const handleResetFilters = () => {
     setKeyword("");
@@ -111,11 +159,16 @@ function Home() {
     setLocation("");
     setJobType("");
     setExperience("");
+    setPage(1);
   };
 
   const handleRetry = () => {
     setRetryCount((prev) => prev + 1);
   };
+
+  const locationOptions = location
+    ? mergeLocations(availableLocations, [location])
+    : availableLocations;
 
   return (
     <div className="max-w-7xl mx-auto px-4 py-6 sm:px-6">
@@ -144,13 +197,15 @@ function Home() {
             <select
               id="filter-location"
               value={location}
-              onChange={(e) => setLocation(e.target.value)}
+              onChange={(e) => handleLocationChange(e.target.value)}
               className="w-full lg:w-auto border rounded-lg px-3 sm:px-4 py-2.5 bg-white text-sm sm:text-base"
             >
               <option value="">All Locations</option>
-              <option value="Bangalore">Bangalore</option>
-              <option value="Delhi">Delhi</option>
-              <option value="Mumbai">Mumbai</option>
+              {locationOptions.map((loc) => (
+                <option key={loc} value={loc}>
+                  {loc}
+                </option>
+              ))}
             </select>
           </div>
 
@@ -162,7 +217,7 @@ function Home() {
             <select
               id="filter-job-type"
               value={jobType}
-              onChange={(e) => setJobType(e.target.value)}
+              onChange={(e) => handleJobTypeChange(e.target.value)}
               className="w-full lg:w-auto border rounded-lg px-3 sm:px-4 py-2.5 bg-white text-sm sm:text-base"
             >
               <option value="">All Job Types</option>
@@ -181,7 +236,7 @@ function Home() {
             <select
               id="filter-experience"
               value={experience}
-              onChange={(e) => setExperience(e.target.value)}
+              onChange={(e) => handleExperienceChange(e.target.value)}
               className="w-full lg:w-auto border rounded-lg px-3 sm:px-4 py-2.5 bg-white text-sm sm:text-base"
             >
               <option value="">All Experience</option>
@@ -244,11 +299,42 @@ function Home() {
             )}
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {jobs.map((job) => (
-              <JobCard key={job._id} job={job} />
-            ))}
-          </div>
+          <>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+              {jobs.map((job) => (
+                <JobCard key={job._id} job={job} />
+              ))}
+            </div>
+
+            <nav
+              aria-label="Jobs pagination"
+              className="mt-8 flex flex-wrap items-center justify-center gap-3 sm:gap-4"
+            >
+              <button
+                type="button"
+                onClick={() => setPage((prev) => Math.max(1, prev - 1))}
+                disabled={page <= 1}
+                className="px-4 py-2 rounded-lg border border-gray-300 bg-white text-gray-800 hover:bg-gray-100 disabled:opacity-50 disabled:cursor-not-allowed transition"
+              >
+                Previous
+              </button>
+
+              <span className="text-sm sm:text-base font-medium text-gray-700">
+                Page {page} of {totalPages}
+              </span>
+
+              <button
+                type="button"
+                onClick={() =>
+                  setPage((prev) => Math.min(totalPages, prev + 1))
+                }
+                disabled={page >= totalPages}
+                className="px-4 py-2 rounded-lg border border-gray-300 bg-white text-gray-800 hover:bg-gray-100 disabled:opacity-50 disabled:cursor-not-allowed transition"
+              >
+                Next
+              </button>
+            </nav>
+          </>
         )}
       </section>
     </div>

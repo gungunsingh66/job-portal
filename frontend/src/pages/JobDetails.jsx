@@ -1,4 +1,4 @@
-import { useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import { useEffect, useState } from "react";
 import { useSelector } from "react-redux";
 import toast from "react-hot-toast";
@@ -21,6 +21,7 @@ function JobDetails() {
   const [retryCount, setRetryCount] = useState(0);
 
   const [hasApplied, setHasApplied] = useState(false);
+  const [applying, setApplying] = useState(false);
   const [coverLetter, setCoverLetter] = useState("");
 
   useEffect(() => {
@@ -132,23 +133,20 @@ function JobDetails() {
   }
 
   const handleApply = async () => {
-    if (!isAuthenticated) {
-      toast.error("Please login to apply");
-      return;
-    }
-
-    if (user?.role !== "jobseeker") {
-      toast.error("Only job seekers can apply for jobs");
+    if (!isAuthenticated || user?.role !== "jobseeker" || applying) {
       return;
     }
 
     try {
+      setApplying(true);
       const response = await applyForJob(id, coverLetter);
 
       toast.success(response.message);
       setHasApplied(true);
     } catch (err) {
       toast.error(err.response?.data?.message || "Failed to apply");
+    } finally {
+      setApplying(false);
     }
   };
 
@@ -219,38 +217,66 @@ function JobDetails() {
 
         <p className="text-gray-600 break-all">{job.recruiter?.email}</p>
 
-        {!hasApplied && (
-          <div className="mt-6 sm:mt-8">
-            <label
-              htmlFor="cover-letter"
-              className="block font-semibold mb-2"
-            >
-              Cover Letter
-            </label>
-
-            <textarea
-              id="cover-letter"
-              value={coverLetter}
-              onChange={(e) => setCoverLetter(e.target.value)}
-              placeholder="Write a short cover letter..."
-              rows="6"
-              className="w-full border rounded-lg p-3 sm:p-4 text-sm sm:text-base outline-transparent focus:ring-2 focus:ring-blue-600"
-            />
+        {!isAuthenticated ? (
+          <div className="mt-6 sm:mt-8 bg-blue-50 border border-blue-200 rounded-lg p-5 sm:p-6">
+            <p className="text-gray-800 font-medium mb-4">
+              Sign in as a job seeker to apply for this position.
+            </p>
+            <div className="flex flex-wrap gap-3">
+              <Link
+                to="/login"
+                className="w-full sm:w-auto text-center bg-blue-600 text-white px-5 py-2.5 rounded-lg hover:bg-blue-700 transition font-semibold"
+              >
+                Login to Apply
+              </Link>
+              <Link
+                to="/register"
+                className="w-full sm:w-auto text-center border border-blue-600 text-blue-700 bg-white px-5 py-2.5 rounded-lg hover:bg-blue-50 transition font-semibold"
+              >
+                Create Account
+              </Link>
+            </div>
           </div>
-        )}
+        ) : user?.role === "jobseeker" ? (
+          <>
+            {!hasApplied && (
+              <div className="mt-6 sm:mt-8">
+                <label
+                  htmlFor="cover-letter"
+                  className="block font-semibold mb-2"
+                >
+                  Cover Letter
+                </label>
 
-        <button
-          type="button"
-          onClick={handleApply}
-          disabled={hasApplied}
-          className={`mt-6 sm:mt-8 w-full py-3 rounded-lg font-semibold transition ${
-            hasApplied
-              ? "bg-gray-200 text-gray-800 cursor-not-allowed"
-              : "bg-blue-600 hover:bg-blue-700 text-white"
-          }`}
-        >
-          {hasApplied ? "Already Applied" : "Apply Now"}
-        </button>
+                <textarea
+                  id="cover-letter"
+                  value={coverLetter}
+                  onChange={(e) => setCoverLetter(e.target.value)}
+                  placeholder="Write a short cover letter..."
+                  rows="6"
+                  className="w-full border rounded-lg p-3 sm:p-4 text-sm sm:text-base outline-transparent focus:ring-2 focus:ring-blue-600"
+                />
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={handleApply}
+              disabled={hasApplied || applying}
+              className={`mt-6 sm:mt-8 w-full py-3 rounded-lg font-semibold transition ${
+                hasApplied
+                  ? "bg-gray-200 text-gray-800 cursor-not-allowed"
+                  : "bg-blue-600 hover:bg-blue-700 text-white disabled:opacity-50"
+              }`}
+            >
+              {hasApplied
+                ? "Already Applied"
+                : applying
+                  ? "Applying..."
+                  : "Apply Now"}
+            </button>
+          </>
+        ) : null}
       </div>
     </div>
   );

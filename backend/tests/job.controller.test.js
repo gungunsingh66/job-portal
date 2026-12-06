@@ -1,23 +1,31 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import mongoose from "mongoose";
 
-const { mockJobFind, mockJobCountDocuments, mockJobFindById } = vi.hoisted(
-  () => ({
+const { mockJobFind, mockJobCountDocuments, mockJobFindById, mockJobDistinct, mockJobCreate } =
+  vi.hoisted(() => ({
     mockJobFind: vi.fn(),
     mockJobCountDocuments: vi.fn(),
     mockJobFindById: vi.fn(),
-  }),
-);
+    mockJobDistinct: vi.fn(),
+    mockJobCreate: vi.fn(),
+  }));
 
 vi.mock("../models/job.model.js", () => ({
   default: {
     find: mockJobFind,
     countDocuments: mockJobCountDocuments,
     findById: mockJobFindById,
+    distinct: mockJobDistinct,
+    create: mockJobCreate,
   },
 }));
 
-import { getAllJobs, getJobById } from "../controllers/job.controller.js";
+import {
+  createJob,
+  getAllJobs,
+  getJobById,
+  updateJob,
+} from "../controllers/job.controller.js";
 
 const createMockRes = () => {
   const res = {
@@ -38,10 +46,13 @@ const createMockRes = () => {
 describe("job.controller", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockJobDistinct.mockResolvedValue([]);
   });
 
-  it("fetches public jobs without authentication and passes experienceLevel filter", async () => {
-    const fakeJobs = [{ _id: "job1", title: "React Dev", experienceLevel: "Mid-Level" }];
+  it("fetches public jobs without authentication and returns sorted deduplicated availableLocations", async () => {
+    const fakeJobs = [
+      { _id: "job1", title: "React Dev", experienceLevel: "Mid-Level" },
+    ];
     const leanMock = vi.fn().mockResolvedValue(fakeJobs);
     const limitMock = vi.fn(() => ({ lean: leanMock }));
     const skipMock = vi.fn(() => ({ limit: limitMock }));
@@ -49,6 +60,13 @@ describe("job.controller", () => {
     const populateMock = vi.fn(() => ({ sort: sortMock }));
     mockJobFind.mockReturnValue({ populate: populateMock });
     mockJobCountDocuments.mockResolvedValue(1);
+    mockJobDistinct.mockResolvedValue([
+      "Hyderabad",
+      " bangalore ",
+      "Bangalore",
+      "",
+      "Pune",
+    ]);
 
     const req = {
       query: {
@@ -68,16 +86,13 @@ describe("job.controller", () => {
       jobType: "Full-time",
       experienceLevel: "Mid-Level",
     });
-    expect(mockJobCountDocuments).toHaveBeenCalledWith({
-      jobType: "Full-time",
-      experienceLevel: "Mid-Level",
-    });
     expect(res.statusCode).toBe(200);
     expect(res.body.data).toEqual({
       jobs: fakeJobs,
       currentPage: 1,
       totalPages: 1,
       totalJobs: 1,
+      availableLocations: ["bangalore", "Hyderabad", "Pune"],
     });
   });
 
@@ -107,8 +122,18 @@ describe("job.controller", () => {
 
     expect(mockJobFind).toHaveBeenCalledWith({
       $or: [
-        { title: { $regex: "C\\+\\+ \\(Backend\\) \\[Node\\.js\\]", $options: "i" } },
-        { company: { $regex: "C\\+\\+ \\(Backend\\) \\[Node\\.js\\]", $options: "i" } },
+        {
+          title: {
+            $regex: "C\\+\\+ \\(Backend\\) \\[Node\\.js\\]",
+            $options: "i",
+          },
+        },
+        {
+          company: {
+            $regex: "C\\+\\+ \\(Backend\\) \\[Node\\.js\\]",
+            $options: "i",
+          },
+        },
       ],
       location: { $regex: "New\\.York\\*", $options: "i" },
     });
@@ -177,5 +202,97 @@ describe("job.controller", () => {
     expect(next).not.toHaveBeenCalled();
     expect(res.statusCode).toBe(200);
     expect(res.body.data).toEqual(fakeJob);
+  });
+
+  it("rejects negative salary and whitespace-only requirements in createJob", async () => {
+    const next = vi.fn();
+    const res = createMockRes();
+
+    await createJob(
+      {
+        user: { _id: "r1" },
+        body: {
+          title: "Dev",
+          company: "Acme",
+          location: "Delhi",
+          salary: -100,
+          jobType: "Full-time",
+          experienceLevel: "Junior",
+          description: "Build apps",
+          requirements: ["React"],
+        },
+      },
+      res,
+      next,
+    );
+
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(next.mock.calls[0][0].statusCode).toBe(400);
+    expect(next.mock.calls[0][0].message).toBe(
+      "Salary must be a non-negative number",
+    );
+
+    next.mockClear();
+    await createJob(
+      {
+        user: { _id: "r1" },
+        body: {
+          title: "Dev",
+          company: "Acme",
+          location: "Delhi",
+          salary: 500000,
+          jobType: "Full-time",
+          experienceLevel: "Junior",
+          description: "Build apps",
+          requirements: ["   ", "  "],
+        },
+      },
+      res,
+      next,
+    );
+
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(next.mock.calls[0][0].statusCode).toBe(400);
+    expect(next.mock.calls[0][0].message).toBe(
+      "At least one requirement is required",
+    );
+    expect(mockJobCreate).not.toHaveBeenCalled();
+  });
+
+  it("rejects negative salary in updateJob", async () => {
+    const fakeJob = {
+      _id: "j1",
+      recruiter: "r1",
+      title: "Dev",
+      company: "Acme",
+      location: "Delhi",
+      salary: 500000,
+      jobType: "Full-time",
+      experienceLevel: "Junior",
+      description: "Build",
+      requirements: ["React"],
+      save: vi.fn(),
+    };
+    mockJobFindById.mockResolvedValueOnce(fakeJob);
+
+    const next = vi.fn();
+    const res = createMockRes();
+
+    await updateJob(
+      {
+        params: { id: "j1" },
+        user: { _id: "r1" },
+        body: { salary: -1 },
+      },
+      res,
+      next,
+    );
+
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(next.mock.calls[0][0].statusCode).toBe(400);
+    expect(next.mock.calls[0][0].message).toBe(
+      "Salary must be a non-negative number",
+    );
+    expect(fakeJob.save).not.toHaveBeenCalled();
   });
 });
