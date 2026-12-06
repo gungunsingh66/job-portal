@@ -133,7 +133,7 @@ const getAllJobs = asyncHandler(async (req, res) => {
 
     const [jobs, totalJobs, rawLocations] = await Promise.all([
         Job.find(query)
-            .populate("recruiter", "name email")
+            .populate("recruiter", "name")
             .sort({ createdAt: -1 })
             .skip(skip)
             .limit(limitNumber)
@@ -179,7 +179,7 @@ const getJobById = asyncHandler(async (req, res) => {
     }
 
     const job = await Job.findById(id)
-        .populate("recruiter", "name email")
+        .populate("recruiter", "name")
         .lean();
 
     if (!job) {
@@ -197,6 +197,10 @@ const getJobById = asyncHandler(async (req, res) => {
 
 const updateJob = asyncHandler(async (req, res) => {
     const { id } = req.params;
+
+    if (!mongoose.isValidObjectId(id)) {
+        throw new ApiError(400, "Invalid job ID");
+    }
 
     const {
         title,
@@ -261,6 +265,10 @@ const updateJob = asyncHandler(async (req, res) => {
 
 const deleteJob = asyncHandler(async (req, res) => {
     const { id } = req.params;
+
+    if (!mongoose.isValidObjectId(id)) {
+        throw new ApiError(400, "Invalid job ID");
+    }
 
     // Find Job
     const job = await Job.findById(id);

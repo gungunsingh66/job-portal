@@ -1,3 +1,4 @@
+import mongoose from "mongoose";
 import Application from "../models/application.model.js";
 import Job from "../models/job.model.js";
 import { ApiError } from "../utils/ApiError.js";
@@ -7,6 +8,10 @@ import User from "../models/user.model.js";
 
 const applyForJob = asyncHandler(async (req, res) => {
   const { id } = req.params;
+
+  if (!mongoose.isValidObjectId(id)) {
+    throw new ApiError(400, "Invalid job ID");
+  }
   const { coverLetter = "" } = req.body || {};
 
   const user = await User.findById(req.user._id);
@@ -78,6 +83,10 @@ const getMyApplications = asyncHandler(async (req, res) => {
 const getJobApplicants = asyncHandler(async (req, res) => {
   const { id } = req.params;
 
+  if (!mongoose.isValidObjectId(id)) {
+    throw new ApiError(400, "Invalid job ID");
+  }
+
   const job = await Job.findById(id);
 
   if (!job) {
@@ -108,6 +117,10 @@ const getJobApplicants = asyncHandler(async (req, res) => {
 
 const updateApplicationStatus = asyncHandler(async (req, res) => {
   const { applicationId } = req.params;
+
+  if (!mongoose.isValidObjectId(applicationId)) {
+    throw new ApiError(400, "Invalid application ID");
+  }
   const { status } = req.body;
 
   const allowedStatus = ["Pending", "Reviewed", "Accepted", "Rejected"];
@@ -163,6 +176,10 @@ const updateApplicationStatus = asyncHandler(async (req, res) => {
 
 const checkApplicationStatus = asyncHandler(async (req, res) => {
   const { id } = req.params;
+
+  if (!mongoose.isValidObjectId(id)) {
+    throw new ApiError(400, "Invalid job ID");
+  }
 
   const application = await Application.findOne({
     applicant: req.user._id,

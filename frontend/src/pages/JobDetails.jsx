@@ -213,9 +213,9 @@ function JobDetails() {
 
         <h2 className="text-xl sm:text-2xl font-semibold mb-4">Recruiter</h2>
 
-        <p className="font-medium break-words">{job.recruiter?.name}</p>
-
-        <p className="text-gray-600 break-all">{job.recruiter?.email}</p>
+        <p className="font-medium break-words">
+          {job.recruiter?.name || "Recruiter"}
+        </p>
 
         {!isAuthenticated ? (
           <div className="mt-6 sm:mt-8 bg-blue-50 border border-blue-200 rounded-lg p-5 sm:p-6">

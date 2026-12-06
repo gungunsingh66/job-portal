@@ -5,7 +5,11 @@ import { asyncHandler } from "../utils/asyncHandler.js";
 import jwt from "jsonwebtoken";
 import cloudinary from "../config/cloudinary.js";
 import Application from "../models/application.model.js";
-import { cookieOptions } from "../utils/cookieOptions.js";
+import {
+  getAccessTokenCookieOptions,
+  getClearCookieOptions,
+  getRefreshTokenCookieOptions,
+} from "../utils/cookieOptions.js";
 
 // Generate Access & Refresh Tokens
 const generateAccessAndRefreshTokens = async (userId) => {
@@ -27,7 +31,7 @@ const generateAccessAndRefreshTokens = async (userId) => {
 
     return { accessToken, refreshToken };
   } catch (error) {
-    console.error("Generate Token Error:", error);
+    console.error("Generate Token Error:", error.message);
     throw error;
   }
 };
@@ -51,11 +55,6 @@ const registerUser = asyncHandler(async (req, res) => {
     role,
   });
 
-  // Generate Tokens
-  const { accessToken, refreshToken } = await generateAccessAndRefreshTokens(
-    user._id,
-  );
-
   // Fetch created user without sensitive fields
   const createdUser = await User.findById(user._id).select(
     "-password -refreshToken",
@@ -65,20 +64,16 @@ const registerUser = asyncHandler(async (req, res) => {
     throw new ApiError(500, "Failed to register user");
   }
 
-  // Response
-  return res
-    .status(201)
-    .cookie("accessToken", accessToken, cookieOptions)
-    .cookie("refreshToken", refreshToken, cookieOptions)
-    .json(
-      new ApiResponse(
-        201,
-        {
-          user: createdUser,
-        },
-        "User registered successfully",
-      ),
-    );
+  // Response (explicit login required after registration)
+  return res.status(201).json(
+    new ApiResponse(
+      201,
+      {
+        user: createdUser,
+      },
+      "User registered successfully",
+    ),
+  );
 });
 
 const loginUser = asyncHandler(async (req, res) => {
@@ -87,13 +82,13 @@ const loginUser = asyncHandler(async (req, res) => {
   const user = await User.findOne({ email });
 
   if (!user) {
-    throw new ApiError(404, "User does not exist");
+    throw new ApiError(401, "Invalid email or password");
   }
 
   const isPasswordValid = await user.isPasswordCorrect(password);
 
   if (!isPasswordValid) {
-    throw new ApiError(401, "Invalid credentials");
+    throw new ApiError(401, "Invalid email or password");
   }
 
   const { accessToken, refreshToken } = await generateAccessAndRefreshTokens(
@@ -106,8 +101,8 @@ const loginUser = asyncHandler(async (req, res) => {
 
   return res
     .status(200)
-    .cookie("accessToken", accessToken, cookieOptions)
-    .cookie("refreshToken", refreshToken, cookieOptions)
+    .cookie("accessToken", accessToken, getAccessTokenCookieOptions())
+    .cookie("refreshToken", refreshToken, getRefreshTokenCookieOptions())
     .json(
       new ApiResponse(
         200,
@@ -183,8 +178,12 @@ const getAuthSession = asyncHandler(async (req, res) => {
         if (safeUser) {
           return res
             .status(200)
-            .cookie("accessToken", newAccessToken, cookieOptions)
-            .cookie("refreshToken", newRefreshToken, cookieOptions)
+            .cookie("accessToken", newAccessToken, getAccessTokenCookieOptions())
+            .cookie(
+              "refreshToken",
+              newRefreshToken,
+              getRefreshTokenCookieOptions(),
+            )
             .json(
               new ApiResponse(
                 200,
@@ -199,10 +198,12 @@ const getAuthSession = asyncHandler(async (req, res) => {
     }
   }
 
+  const clearOptions = getClearCookieOptions();
+
   return res
     .status(200)
-    .clearCookie("accessToken", cookieOptions)
-    .clearCookie("refreshToken", cookieOptions)
+    .clearCookie("accessToken", clearOptions)
+    .clearCookie("refreshToken", clearOptions)
     .json(
       new ApiResponse(
         200,
@@ -225,15 +226,18 @@ const logoutUser = asyncHandler(async (req, res) => {
     },
   );
 
+  const clearOptions = getClearCookieOptions();
+
   return res
     .status(200)
-    .clearCookie("accessToken", cookieOptions)
-    .clearCookie("refreshToken", cookieOptions)
+    .clearCookie("accessToken", clearOptions)
+    .clearCookie("refreshToken", clearOptions)
     .json(new ApiResponse(200, {}, "User logged out successfully"));
 });
 
 const refreshAccessToken = asyncHandler(async (req, res) => {
-  const incomingRefreshToken = req.cookies?.refreshToken || req.body.refreshToken;
+  const incomingRefreshToken =
+    req.cookies?.refreshToken || req.body?.refreshToken;
 
   if (!incomingRefreshToken) {
     throw new ApiError(401, "Refresh token is required");
@@ -246,7 +250,7 @@ const refreshAccessToken = asyncHandler(async (req, res) => {
       incomingRefreshToken,
       process.env.REFRESH_TOKEN_SECRET,
     );
-  } catch (error) {
+  } catch {
     throw new ApiError(401, "Invalid or expired refresh token");
   }
 
@@ -266,8 +270,8 @@ const refreshAccessToken = asyncHandler(async (req, res) => {
 
   return res
     .status(200)
-    .cookie("accessToken", accessToken, cookieOptions)
-    .cookie("refreshToken", refreshToken, cookieOptions)
+    .cookie("accessToken", accessToken, getAccessTokenCookieOptions())
+    .cookie("refreshToken", refreshToken, getRefreshTokenCookieOptions())
     .json(
       new ApiResponse(
         200,
