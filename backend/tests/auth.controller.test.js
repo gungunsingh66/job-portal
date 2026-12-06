@@ -136,6 +136,9 @@ describe("auth.controller", () => {
   it("getAuthSession refreshes session in one call when accessToken is expired and refreshToken matches", async () => {
     const userDoc = {
       _id: "u1",
+      name: "Alice",
+      role: "jobseeker",
+      password: "hashed-password",
       refreshToken: "valid-refresh",
       generateAccessToken: vi.fn(() => "new-access"),
       generateRefreshToken: vi.fn(() => "new-refresh"),
@@ -149,12 +152,7 @@ describe("auth.controller", () => {
       })
       .mockReturnValueOnce({ _id: "u1" });
 
-    mockFindById
-      .mockResolvedValueOnce(userDoc)
-      .mockResolvedValueOnce(userDoc)
-      .mockReturnValueOnce({
-        select: vi.fn().mockResolvedValue(safeUser),
-      });
+    mockFindById.mockResolvedValueOnce(userDoc);
 
     const req = {
       cookies: {
@@ -168,10 +166,14 @@ describe("auth.controller", () => {
 
     await getAuthSession(req, res, next);
 
+    expect(mockFindById).toHaveBeenCalledTimes(1);
     expect(res.statusCode).toBe(200);
     expect(res.cookies.accessToken).toBe("new-access");
     expect(res.cookies.refreshToken).toBe("new-refresh");
-    expect(res.body.data).toEqual({ authenticated: true, user: safeUser });
+    expect(res.body.data.authenticated).toBe(true);
+    expect(res.body.data.user).toMatchObject(safeUser);
+    expect(res.body.data.user).not.toHaveProperty("password");
+    expect(res.body.data.user).not.toHaveProperty("refreshToken");
   });
 
   it("getAuthSession clears stale cookies when tokens are invalid", async () => {
@@ -196,18 +198,22 @@ describe("auth.controller", () => {
     expect(res.body.data).toEqual({ authenticated: false, user: null });
   });
 
-  it("registerUser creates user without issuing auth cookies", async () => {
+  it("registerUser creates user without issuing auth cookies or extra findById round-trip", async () => {
     mockFindOne.mockResolvedValueOnce(null);
-    mockCreate.mockResolvedValueOnce({ _id: "u-new" });
+    mockCreate.mockResolvedValueOnce({
+      _id: "u-new",
+      name: "Alice",
+      email: "alice@example.com",
+      role: "jobseeker",
+      password: "hashed-password",
+      refreshToken: undefined,
+    });
     const createdUser = {
       _id: "u-new",
       name: "Alice",
       email: "alice@example.com",
       role: "jobseeker",
     };
-    mockFindById.mockReturnValueOnce({
-      select: vi.fn().mockResolvedValue(createdUser),
-    });
 
     const req = {
       body: {
@@ -223,9 +229,88 @@ describe("auth.controller", () => {
     await registerUser(req, res, next);
 
     expect(next).not.toHaveBeenCalled();
+    expect(mockFindById).not.toHaveBeenCalled();
     expect(res.statusCode).toBe(201);
     expect(res.cookies).toEqual({});
     expect(res.body.data).toEqual({ user: createdUser });
+  });
+
+  it("loginUser authenticates and strips sensitive fields without extra findById queries", async () => {
+    const userDoc = {
+      _id: "u1",
+      name: "Alice",
+      email: "alice@example.com",
+      role: "jobseeker",
+      password: "hashed-password",
+      refreshToken: "old-refresh",
+      isPasswordCorrect: vi.fn().mockResolvedValue(true),
+      generateAccessToken: vi.fn(() => "access-1"),
+      generateRefreshToken: vi.fn(() => "refresh-1"),
+      save: vi.fn().mockResolvedValue(true),
+      toObject() {
+        return {
+          _id: this._id,
+          name: this.name,
+          email: this.email,
+          role: this.role,
+          password: this.password,
+          refreshToken: this.refreshToken,
+        };
+      },
+    };
+    mockFindOne.mockResolvedValueOnce(userDoc);
+
+    const res = createMockRes();
+    const next = vi.fn();
+
+    await loginUser(
+      { body: { email: "alice@example.com", password: "secret" } },
+      res,
+      next,
+    );
+
+    expect(next).not.toHaveBeenCalled();
+    expect(mockFindById).not.toHaveBeenCalled();
+    expect(res.statusCode).toBe(200);
+    expect(res.cookies).toEqual({
+      accessToken: "access-1",
+      refreshToken: "refresh-1",
+    });
+    expect(res.body.data.user).toEqual({
+      _id: "u1",
+      name: "Alice",
+      email: "alice@example.com",
+      role: "jobseeker",
+    });
+  });
+
+  it("refreshAccessToken rotates tokens using a single User.findById query", async () => {
+    const userDoc = {
+      _id: "u1",
+      refreshToken: "valid-refresh",
+      generateAccessToken: vi.fn(() => "rotated-access"),
+      generateRefreshToken: vi.fn(() => "rotated-refresh"),
+      save: vi.fn().mockResolvedValue(true),
+    };
+    mockJwtVerify.mockReturnValueOnce({ _id: "u1" });
+    mockFindById.mockResolvedValueOnce(userDoc);
+
+    const res = createMockRes();
+    const next = vi.fn();
+
+    await refreshAccessToken(
+      { cookies: { refreshToken: "valid-refresh" } },
+      res,
+      next,
+    );
+
+    expect(next).not.toHaveBeenCalled();
+    expect(mockFindById).toHaveBeenCalledTimes(1);
+    expect(res.statusCode).toBe(200);
+    expect(res.cookies).toEqual({
+      accessToken: "rotated-access",
+      refreshToken: "rotated-refresh",
+    });
   });
 
   it("loginUser returns identical 401 generic error for unknown email and wrong password", async () => {

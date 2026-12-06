@@ -2,20 +2,18 @@ import { Navigate } from "react-router-dom";
 import { useSelector } from "react-redux";
 
 function RecruiterRoute({ children }) {
+  const isAuthenticated = useSelector((state) => state.auth.isAuthenticated);
+  const userRole = useSelector((state) => state.auth.user?.role);
 
-    const { user, isAuthenticated } = useSelector(
-        (state) => state.auth
-    );
+  if (!isAuthenticated) {
+    return <Navigate to="/login" replace />;
+  }
 
-    if (!isAuthenticated) {
-        return <Navigate to="/login" replace />;
-    }
+  if (userRole !== "recruiter") {
+    return <Navigate to="/" replace />;
+  }
 
-    if (user?.role !== "recruiter") {
-        return <Navigate to="/" replace />;
-    }
-
-    return children;
+  return children;
 }
 
 export default RecruiterRoute;

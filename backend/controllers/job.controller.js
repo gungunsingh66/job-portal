@@ -4,6 +4,62 @@ import { ApiResponse } from "../utils/ApiResponse.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import { assertJobOwner, assertValidObjectId } from "../utils/authorization.js";
 
+const LOCATIONS_CACHE_TTL_MS = 60 * 1000;
+
+let locationsCache = {
+  values: null,
+  expiresAt: 0,
+};
+let pendingLocationsPromise = null;
+
+export const invalidateLocationsCache = () => {
+  locationsCache = {
+    values: null,
+    expiresAt: 0,
+  };
+  pendingLocationsPromise = null;
+};
+
+const getAvailableLocations = async () => {
+  const now = Date.now();
+  if (locationsCache.values && now < locationsCache.expiresAt) {
+    return locationsCache.values;
+  }
+
+  if (!pendingLocationsPromise) {
+    pendingLocationsPromise = Job.distinct("location")
+      .then((rawLocations) => {
+        const seenLocations = new Set();
+        const normalized = [];
+
+        for (const loc of rawLocations || []) {
+          if (typeof loc !== "string") continue;
+          const trimmed = loc.trim();
+          if (!trimmed) continue;
+          const key = trimmed.toLowerCase();
+          if (!seenLocations.has(key)) {
+            seenLocations.add(key);
+            normalized.push(trimmed);
+          }
+        }
+
+        normalized.sort((a, b) => a.localeCompare(b));
+
+        locationsCache = {
+          values: normalized,
+          expiresAt: Date.now() + LOCATIONS_CACHE_TTL_MS,
+        };
+
+        return normalized;
+      })
+      .finally(() => {
+        pendingLocationsPromise = null;
+      });
+  }
+
+  return pendingLocationsPromise;
+};
+
 const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 
@@ -69,6 +125,8 @@ const createJob = asyncHandler(async (req, res) => {
     throw new ApiError(500, "Failed to create job");
   }
 
+  invalidateLocationsCache();
+
   return res
     .status(201)
     .json(new ApiResponse(201, job, "Job created successfully"));
@@ -131,7 +189,7 @@ const getAllJobs = asyncHandler(async (req, res) => {
 
     const skip = (pageNumber - 1) * limitNumber;
 
-    const [jobs, totalJobs, rawLocations] = await Promise.all([
+    const [jobs, totalJobs, availableLocations] = await Promise.all([
         Job.find(query)
             .populate("recruiter", "name")
             .sort({ createdAt: -1 })
@@ -139,22 +197,8 @@ const getAllJobs = asyncHandler(async (req, res) => {
             .limit(limitNumber)
             .lean(),
         Job.countDocuments(query),
-        Job.distinct("location"),
+        getAvailableLocations(),
     ]);
-
-    const seenLocations = new Set();
-    const availableLocations = [];
-    for (const loc of rawLocations || []) {
-        if (typeof loc !== "string") continue;
-        const trimmed = loc.trim();
-        if (!trimmed) continue;
-        const key = trimmed.toLowerCase();
-        if (!seenLocations.has(key)) {
-            seenLocations.add(key);
-            availableLocations.push(trimmed);
-        }
-    }
-    availableLocations.sort((a, b) => a.localeCompare(b));
 
     return res.status(200).json(
         new ApiResponse(
@@ -164,7 +208,7 @@ const getAllJobs = asyncHandler(async (req, res) => {
                 currentPage: pageNumber,
                 totalPages: Math.ceil(totalJobs / limitNumber),
                 totalJobs,
-                availableLocations,
+                availableLocations: [...availableLocations],
             },
             "Jobs fetched successfully"
         )
@@ -243,6 +287,7 @@ const updateJob = asyncHandler(async (req, res) => {
     job.description = typeof description === "string" && description.trim() ? description.trim() : job.description;
 
     const updatedJob = await job.save();
+    invalidateLocationsCache();
 
     return res.status(200).json(
         new ApiResponse(
@@ -269,6 +314,7 @@ const deleteJob = asyncHandler(async (req, res) => {
 
     // Delete Job
     await job.deleteOne();
+    invalidateLocationsCache();
 
     return res.status(200).json(
         new ApiResponse(
@@ -283,7 +329,9 @@ const getMyJobs = asyncHandler(async (req, res) => {
 
     const jobs = await Job.find({
         recruiter: req.user._id,
-    }).sort({ createdAt: -1 });
+    })
+        .sort({ createdAt: -1 })
+        .lean();
 
     return res.status(200).json(
         new ApiResponse(
